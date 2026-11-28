@@ -10,7 +10,7 @@ pub struct Rate {
     pub denom: BigInt,
 }
 
-/// The sale of one token into one numeraire, sampled at half the conduit width.
+/// The sale of one token into one numeraire, sampled on the opening piece.
 ///
 /// `sale` is raw numeraire per raw token. `other` is the opposite direction,
 /// inverted into those same units, and is absent when that direction has no

@@ -1,4 +1,4 @@
-//! A reference price is the sale slope at half the conduit width.
+//! A reference price is the opening slope of the pool that pays the most.
 
 use alloy_primitives::Address;
 use num_bigint::BigInt;
@@ -12,13 +12,16 @@ fn addr(byte: u8) -> Address {
 }
 
 fn segment(width: i64, output: i64) -> SlopeSegment {
+    piece(width, output, 1)
+}
+
+fn piece(width: i64, output: i64, pool: u8) -> SlopeSegment {
+    let mut id = [0_u8; 32];
+    id[31] = pool;
     SlopeSegment {
         width: BigInt::from(width),
         output: BigInt::from(output),
-        action: Action {
-            kind: 1,
-            pool: [1; 32],
-        },
+        action: Action { kind: 1, pool: id },
     }
 }
 
@@ -51,7 +54,7 @@ fn assert_rate(rate: &Rate, numer: i64, denom: i64) {
 }
 
 #[test]
-fn a_direct_sale_is_the_slope_at_half_the_width() {
+fn a_direct_sale_is_the_opening_slope() {
     let numeraire = addr(1);
     let token = addr(2);
     let edges = vec![
@@ -67,24 +70,7 @@ fn a_direct_sale_is_the_slope_at_half_the_width() {
 }
 
 #[test]
-fn the_half_width_boundary_belongs_to_the_segment_that_starts_there() {
-    let numeraire = addr(1);
-    let on_boundary = addr(2);
-    let inside = addr(3);
-    let edges = vec![
-        edge_parts(on_boundary, numeraire, &[(50, 50), (50, 200)], 4),
-        edge_parts(inside, numeraire, &[(60, 60), (40, 80)], 5),
-    ];
-    let spots = price(&edges, 3, 32, &[numeraire], None);
-    let boundary = of(&spots, on_boundary, numeraire).expect("boundary");
-    assert_rate(&boundary.sale, 200, 50);
-    assert!(boundary.other.is_none());
-    let interior = of(&spots, inside, numeraire).expect("interior");
-    assert_rate(&interior.sale, 60, 60);
-}
-
-#[test]
-fn a_steep_front_does_not_set_the_price() {
+fn the_opening_segment_sets_the_price() {
     let numeraire = addr(1);
     let token = addr(2);
     let edges = vec![edge_parts(
@@ -94,19 +80,43 @@ fn a_steep_front_does_not_set_the_price() {
         8,
     )];
     let spots = price(&edges, 1, 32, &[numeraire], None);
-    let spot = of(&spots, token, numeraire).expect("body");
-    assert_rate(&spot.sale, 1_000, 1_000);
+    let spot = of(&spots, token, numeraire).expect("opening");
+    assert_rate(&spot.sale, 1_000, 10);
     assert!(spot.other.is_none());
 }
 
 #[test]
-fn a_steep_body_sets_the_price_when_it_is_most_of_the_width() {
+fn a_later_piece_of_the_same_pool_does_not_set_the_price() {
     let numeraire = addr(1);
     let token = addr(2);
-    let edges = vec![edge_parts(token, numeraire, &[(100, 10_000), (10, 10)], 8)];
+    let edges = vec![Edge {
+        token_in: token,
+        token_out: numeraire,
+        block: Some(8),
+        segments: vec![
+            piece(10, 100, 1),
+            piece(1_000, 500, 2),
+            piece(100_000, 800, 2),
+        ],
+    }];
     let spots = price(&edges, 1, 32, &[numeraire], None);
-    let spot = of(&spots, token, numeraire).expect("steep body");
-    assert_rate(&spot.sale, 10_000, 100);
+    let spot = of(&spots, token, numeraire).expect("payer");
+    assert_rate(&spot.sale, 500, 1_000);
+}
+
+#[test]
+fn equal_opening_output_keeps_the_steeper_slope() {
+    let numeraire = addr(1);
+    let token = addr(2);
+    let edges = vec![Edge {
+        token_in: token,
+        token_out: numeraire,
+        block: Some(8),
+        segments: vec![piece(10, 100, 1), piece(20, 100, 2)],
+    }];
+    let spots = price(&edges, 1, 32, &[numeraire], None);
+    let spot = of(&spots, token, numeraire).expect("steeper");
+    assert_rate(&spot.sale, 100, 10);
 }
 
 #[test]

@@ -1,7 +1,7 @@
-//! The sale slope at half a conduit's width.
+//! The opening sale slope of the pool that pays the most.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use alloy_primitives::{address, Address};
 use num_bigint::BigInt;
@@ -225,10 +225,10 @@ struct HubHit {
 
 fn direct(book: &Book, token: Address, numeraire: Address) -> Option<Spot> {
     let lane = book.get(token, numeraire)?;
-    let sale = median(lane.segments)?;
+    let sale = opening(lane.segments)?;
     let other = book
         .get(numeraire, token)
-        .and_then(|back| median(back.segments))
+        .and_then(|back| opening(back.segments))
         .map(|rate| invert(&rate));
     Some(Spot {
         token,
@@ -246,12 +246,12 @@ fn through_hub(book: &Book, token: Address, numeraire: Address, hub: Address) ->
     let numeraire_hub = book.get(numeraire, hub)?;
     let hub_token = book.get(hub, token)?;
     let sale = product(
-        &median(token_hub.segments)?,
-        &median(hub_numeraire.segments)?,
+        &opening(token_hub.segments)?,
+        &opening(hub_numeraire.segments)?,
     );
     let other = invert(&product(
-        &median(numeraire_hub.segments)?,
-        &median(hub_token.segments)?,
+        &opening(numeraire_hub.segments)?,
+        &opening(hub_token.segments)?,
     ));
     if !within_band(&sale, &other) {
         return None;
@@ -270,37 +270,39 @@ fn through_hub(book: &Book, token: Address, numeraire: Address, hub: Address) ->
     })
 }
 
-/// The segment that contains half the positive width.
+/// Opening slope of the pool that pays the most on its first piece.
 ///
-/// Width is summed in stored order, steepest first. The point `width / 2`
-/// belongs to the segment that starts on it: `cum <= half < next`.
-fn median(segments: &[SlopeSegment]) -> Option<Rate> {
+/// The conduit is steepest-first, so the first positive piece of a pool is
+/// that pool's opening. The greatest opening output wins. Equal output keeps
+/// the steeper slope, then the lower pool.
+fn opening(segments: &[SlopeSegment]) -> Option<Rate> {
     let zero = BigInt::from(0);
-    let mut total = zero.clone();
-    for segment in segments {
-        if segment.width > zero && segment.output > zero {
-            total += &segment.width;
-        }
-    }
-    if total <= zero {
-        return None;
-    }
-    let half = total / 2;
-    let mut cum = zero.clone();
+    let mut first: BTreeMap<routing::Action, &SlopeSegment> = BTreeMap::new();
     for segment in segments {
         if segment.width <= zero || segment.output <= zero {
             continue;
         }
-        let next = &cum + &segment.width;
-        if cum <= half && half < next {
-            return Some(Rate {
-                numer: segment.output.clone(),
-                denom: segment.width.clone(),
-            });
-        }
-        cum = next;
+        first.entry(segment.action).or_insert(segment);
     }
-    None
+    let chosen = first.into_values().max_by(|left, right| {
+        left.output.cmp(&right.output).then_with(|| {
+            cross(&left.output, &left.width, &right.output, &right.width)
+                .then_with(|| right.action.cmp(&left.action))
+        })
+    })?;
+    Some(Rate {
+        numer: chosen.output.clone(),
+        denom: chosen.width.clone(),
+    })
+}
+
+fn cross(
+    left_out: &BigInt,
+    left_width: &BigInt,
+    right_out: &BigInt,
+    right_width: &BigInt,
+) -> Ordering {
+    (left_out * right_width).cmp(&(right_out * left_width))
 }
 
 fn product(left: &Rate, right: &Rate) -> Rate {
