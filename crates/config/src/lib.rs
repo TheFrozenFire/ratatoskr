@@ -42,6 +42,8 @@ pub struct Process {
     pub log: String,
     pub metrics: String,
     pub status_url: String,
+    /// JSON-RPC for the spot table. The default binds the loopback interface.
+    pub jsonrpc: String,
     pub sample_size: u64,
     pub rate_window_secs: u64,
     pub sample_interval_secs: u64,
@@ -66,6 +68,7 @@ impl Default for Process {
             log: "ratatoskr=info,store=info,pipeline=info,peer=info,eth_p2p=info,venue=info,headers=info,oracle=info,spot=info".into(),
             metrics: "127.0.0.1:9737".into(),
             status_url: "http://127.0.0.1:9737".into(),
+            jsonrpc: "127.0.0.1:9738".into(),
             sample_size: 10_000,
             rate_window_secs: 10,
             sample_interval_secs: 1,
@@ -515,6 +518,7 @@ mod tests {
         assert_eq!(loaded.process.sample_size, 7);
         assert_eq!(loaded.peer.target, 3);
         assert_eq!(loaded.process.data_dir, Process::default().data_dir);
+        assert_eq!(loaded.process.jsonrpc, "127.0.0.1:9738");
         assert_eq!(loaded.store, Store::default());
         assert_eq!(loaded.network.call_rpcs, Network::default().call_rpcs);
     }

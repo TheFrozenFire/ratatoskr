@@ -76,6 +76,9 @@ pub(crate) struct Args {
     /// Listen address for the status exporter. Omitted uses the loaded config.
     #[arg(long)]
     pub(crate) metrics: Option<String>,
+    /// Listen address for the spot JSON-RPC service. Omitted uses the loaded config.
+    #[arg(long)]
+    pub(crate) jsonrpc: Option<String>,
     /// Draw the status TUI from the exporter and exit when it closes.
     #[arg(long)]
     pub(crate) status: bool,

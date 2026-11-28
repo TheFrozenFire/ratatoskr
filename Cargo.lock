@@ -4182,6 +4182,7 @@ dependencies = [
  "crossterm",
  "eth-p2p",
  "eyre",
+ "num-bigint",
  "observability",
  "oracle",
  "peer",

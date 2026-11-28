@@ -1,6 +1,7 @@
 //! Read conduits, replace the stored spots, and wait.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use alloy_primitives::Address;
 use store_model::Spot;
@@ -14,7 +15,7 @@ use crate::price::{mainnet_numeraires, price, CustodialWrap, Edge};
 /// feed file. The custodial wrap is the seed file's first pair. The caller
 /// opens the spot file.
 pub async fn run(
-    book: store::service::Spots,
+    book: Arc<store::service::Spots>,
     store: store::LocalStore,
     mut stop: tokio::sync::watch::Receiver<bool>,
     settings: config::Spots,

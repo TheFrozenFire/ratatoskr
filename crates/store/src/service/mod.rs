@@ -37,6 +37,6 @@ pub use pools::Pools;
 pub use query::{ConduitPoint, ConduitRead, ConduitScan, Snapshot, TokenRows, VenuePoint};
 pub use shelf::Shelf;
 pub use spots::Error as SpotError;
-pub use spots::{SpotRead, Spots};
+pub use spots::{SpotRead, SpotView, Spots};
 pub use state::{FollowStored, FollowWrite, PendingMember, PoolCard};
 pub use work_read::WorkRead;

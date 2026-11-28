@@ -6,7 +6,9 @@ use crate::sampler::spawn_sampler;
 use peer::LocalPeer;
 use pipeline::{HeaderSource, Source, StoreSink, VenueSource};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
+use store::service::Spots;
 use store::LocalStore;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -77,6 +79,12 @@ pub(crate) async fn supervise(args: Args, loaded: config::Config) -> eyre::Resul
             spawn_sampler(store, loaded.process.clone());
         }
     }
+    let spots = crate::jsonrpc::open_book(pipelines.spots, &paths.spots, caches.spots)?;
+    let jsonrpc = args
+        .jsonrpc
+        .clone()
+        .unwrap_or_else(|| loaded.process.jsonrpc.clone());
+    crate::jsonrpc::serve(&jsonrpc, Arc::clone(&spots.view))?;
     let pipelines_started = pipelines.headers
         || pipelines.venues
         || pipelines.state
@@ -93,7 +101,7 @@ pub(crate) async fn supervise(args: Args, loaded: config::Config) -> eyre::Resul
                 opts,
                 stop_rx.clone(),
                 paths.feeds.clone(),
-                paths.spots.clone(),
+                spots.writer,
                 oracle_rpcs,
                 &loaded,
             );
@@ -132,7 +140,7 @@ fn spawn_pipelines(
     opts: RunOpts,
     stop: watch::Receiver<bool>,
     feeds: PathBuf,
-    spots_path: PathBuf,
+    spots: Option<Arc<Spots>>,
     rpcs: Vec<String>,
     loaded: &config::Config,
 ) -> JoinSet<eyre::Result<()>> {
@@ -165,12 +173,9 @@ fn spawn_pipelines(
     if pipelines.spots {
         let store = store.clone().expect("spots needs db");
         let stop = stop.clone();
-        let spot_cache = loaded.store.spots;
+        let book = spots.expect("spots needs the spot file");
         let spot_settings = loaded.spots.clone();
-        tasks.spawn_local(async move {
-            let book = store::service::Spots::open_with(&spots_path, spot_cache)?;
-            spot::run(book, store, stop, spot_settings).await
-        });
+        tasks.spawn_local(async move { spot::run(book, store, stop, spot_settings).await });
     }
     if pipelines.state {
         let store = store.expect("state needs db");

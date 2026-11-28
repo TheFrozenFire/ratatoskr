@@ -6,11 +6,15 @@ use store_model::Spot;
 
 use super::{Error, VERSION};
 
-pub(super) fn key_of(spot: &Spot) -> [u8; 40] {
+pub(super) fn pair_key(token: Address, numeraire: Address) -> [u8; 40] {
     let mut key = [0_u8; 40];
-    key[..20].copy_from_slice(spot.token.as_slice());
-    key[20..].copy_from_slice(spot.numeraire.as_slice());
+    key[..20].copy_from_slice(token.as_slice());
+    key[20..].copy_from_slice(numeraire.as_slice());
     key
+}
+
+pub(super) fn key_of(spot: &Spot) -> [u8; 40] {
+    pair_key(spot.token, spot.numeraire)
 }
 
 pub(super) fn encode(spot: &Spot) -> Vec<u8> {

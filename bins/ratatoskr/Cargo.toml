@@ -18,6 +18,7 @@ clap.workspace = true
 crossterm = "0.28"
 eth-p2p.workspace = true
 eyre.workspace = true
+num-bigint = "0.4"
 peer.workspace = true
 pipeline.workspace = true
 ratatui = "0.29"

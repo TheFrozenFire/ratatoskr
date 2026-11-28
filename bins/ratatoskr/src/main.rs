@@ -6,6 +6,7 @@ use eyre::WrapErr;
 mod alloc;
 mod cli;
 mod export;
+mod jsonrpc;
 mod layout;
 mod maintain;
 mod oneshot;

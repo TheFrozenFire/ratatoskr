@@ -75,6 +75,27 @@ fn a_pass_replaces_the_spots_and_leaves_the_answer_table_absent() {
 }
 
 #[test]
+fn a_pair_reads_its_spot_and_another_pair_reads_none() {
+    let dir = temp_dir("pair");
+    let path = dir.join("spots.redb");
+    let kept = spot(1, 2, 9);
+    let book = Spots::open(&path).unwrap();
+    book.replace(&[kept.clone()]).unwrap();
+    assert_eq!(
+        book.spot(kept.token, kept.numeraire).unwrap().as_ref(),
+        Some(&kept)
+    );
+    assert!(book.spot(kept.token, token(9)).unwrap().is_none());
+    drop(book);
+    let read = store::service::SpotRead::open(&path, 1024 * 1024).unwrap();
+    assert_eq!(
+        read.spot(kept.token, kept.numeraire).unwrap().as_ref(),
+        Some(&kept)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_unchanged_pass_leaves_the_spot_file_and_an_edit_reads_back() {
     let dir = temp_dir("diff");
     let path = dir.join("spots.redb");
