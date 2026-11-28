@@ -84,7 +84,9 @@ impl Spots {
                     "spot key is not a token and a numeraire".into(),
                 ));
             }
-            spots.push(decode(key, value.value())?);
+            if let Some(spot) = decode(key, value.value())? {
+                spots.push(spot);
+            }
         }
         spots.sort_by(|left, right| {
             left.token

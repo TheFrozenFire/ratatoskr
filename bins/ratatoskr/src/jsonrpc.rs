@@ -1,10 +1,10 @@
 //! Local JSON-RPC for the spot table.
 //!
 //! `spot` reads one token in one numeraire. `spots` reads a page, or every
-//! numeraire of one token. `spots_count` is the number of rows. Each row
-//! carries the stored size, the tokens bought, and the numeraire returned.
-//! `buy` is size over bought, `sell` is sold over bought, and `squared` is
-//! `(size * sold) / bought²`. The listener reads the open spot file.
+//! numeraire of one token. `spots_count` is the number of rows. Each row is
+//! the sale slope. `other` is the opposite direction in the same units, and
+//! `ratio` is the sale over that direction. Both are omitted when the other
+//! direction is absent. The listener reads the open spot file.
 
 use alloy_primitives::Address;
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::service::{SpotError, SpotRead, SpotView, Spots};
-use store_model::Spot;
+use store_model::{Rate, Spot};
 
 const DEFAULT_LIMIT: usize = 64;
 const MAX_LIMIT: usize = 256;
@@ -409,30 +409,25 @@ fn spot_json(spot: &Spot) -> Value {
     let mut value = json!({
         "token": spot.token.to_string(),
         "numeraire": spot.numeraire.to_string(),
-        "size": spot.size.to_string(),
-        "bought": spot.bought.to_string(),
-        "sold": spot.sold.to_string(),
+        "sale": rate_json(&spot.sale),
         "hops": spot.hops,
         "block": spot.block,
     });
-    if spot.bought.bits() == 0 {
-        return value;
+    if let Some(other) = &spot.other {
+        value["other"] = rate_json(other);
+        value["ratio"] = json!({
+            "numer": (&spot.sale.numer * &other.denom).to_string(),
+            "denom": (&spot.sale.denom * &other.numer).to_string(),
+        });
     }
-    let squared_numer = &spot.size * &spot.sold;
-    let squared_denom = &spot.bought * &spot.bought;
-    value["buy"] = json!({
-        "numer": spot.size.to_string(),
-        "denom": spot.bought.to_string(),
-    });
-    value["sell"] = json!({
-        "numer": spot.sold.to_string(),
-        "denom": spot.bought.to_string(),
-    });
-    value["squared"] = json!({
-        "numer": squared_numer.to_string(),
-        "denom": squared_denom.to_string(),
-    });
     value
+}
+
+fn rate_json(rate: &Rate) -> Value {
+    json!({
+        "numer": rate.numer.to_string(),
+        "denom": rate.denom.to_string(),
+    })
 }
 
 fn failure(id: Value, code: i64, message: &str) -> Value {
@@ -467,13 +462,19 @@ mod tests {
         Address::from(raw)
     }
 
-    fn spot(token_byte: u8, numeraire_byte: u8, bought: u32) -> Spot {
+    fn rate(numer: i64, denom: i64) -> Rate {
+        Rate {
+            numer: BigInt::from(numer),
+            denom: BigInt::from(denom),
+        }
+    }
+
+    fn spot(token_byte: u8, numeraire_byte: u8) -> Spot {
         Spot {
             token: token(token_byte),
             numeraire: token(numeraire_byte),
-            size: BigInt::from(100),
-            bought: BigInt::from(bought),
-            sold: BigInt::from(100),
+            sale: rate(100, 50),
+            other: Some(rate(80, 40)),
             hops: 1,
             block: 40,
         }
@@ -527,8 +528,8 @@ mod tests {
     }
 
     #[test]
-    fn a_spot_call_returns_the_round_trip_and_its_squared_price() {
-        let row = spot(1, 2, 200);
+    fn a_spot_call_returns_the_sale_the_other_direction_and_their_ratio() {
+        let row = spot(1, 2);
         let book = book(std::slice::from_ref(&row));
         let value = post(
             &book,
@@ -541,23 +542,35 @@ mod tests {
         let result = &value["result"];
         assert_eq!(result["token"], row.token.to_string());
         assert_eq!(result["numeraire"], row.numeraire.to_string());
-        assert_eq!(result["size"], "100");
-        assert_eq!(result["bought"], "200");
-        assert_eq!(result["sold"], "100");
+        assert_eq!(result["sale"]["numer"], "100");
+        assert_eq!(result["sale"]["denom"], "50");
+        assert_eq!(result["other"]["numer"], "80");
+        assert_eq!(result["other"]["denom"], "40");
+        assert_eq!(result["ratio"]["numer"], "4000");
+        assert_eq!(result["ratio"]["denom"], "4000");
         assert_eq!(result["hops"], 1);
         assert_eq!(result["block"], 40);
-        assert_eq!(result["buy"]["numer"], "100");
-        assert_eq!(result["buy"]["denom"], "200");
-        assert_eq!(result["sell"]["numer"], "100");
-        assert_eq!(result["sell"]["denom"], "200");
-        assert_eq!(result["squared"]["numer"], "10000");
-        assert_eq!(result["squared"]["denom"], "40000");
+        assert!(result.get("size").is_none());
         assert!(value.get("error").is_none());
+        let mut bare = row.clone();
+        bare.other = None;
+        book.replace(std::slice::from_ref(&bare)).unwrap();
+        let bare_value = post(
+            &book,
+            call(
+                "spot",
+                json!([row.token.to_string(), row.numeraire.to_string()]),
+                11,
+            ),
+        );
+        assert!(bare_value["result"].get("other").is_none());
+        assert!(bare_value["result"].get("ratio").is_none());
+        assert_eq!(bare_value["result"]["sale"]["numer"], "100");
     }
 
     #[test]
     fn an_unknown_pair_returns_no_spot() {
-        let row = spot(1, 2, 200);
+        let row = spot(1, 2);
         let book = book(&[row]);
         let value = post(
             &book,
@@ -573,9 +586,9 @@ mod tests {
 
     #[test]
     fn spots_lists_one_token_and_a_page_walks_the_table() {
-        let first = spot(1, 2, 200);
-        let second = spot(1, 3, 200);
-        let third = spot(4, 2, 200);
+        let first = spot(1, 2);
+        let second = spot(1, 3);
+        let third = spot(4, 2);
         let book = book(&[first.clone(), second.clone(), third.clone()]);
         let listed = post(
             &book,
@@ -610,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_later_pass_is_the_next_spot() {
-        let row = spot(1, 2, 200);
+        let row = spot(1, 2);
         let book = book(std::slice::from_ref(&row));
         let first = post(
             &book,
@@ -620,10 +633,9 @@ mod tests {
                 7,
             ),
         );
-        assert_eq!(first["result"]["bought"], "200");
+        assert_eq!(first["result"]["sale"]["numer"], "100");
         let mut replaced = row.clone();
-        replaced.bought = BigInt::from(50);
-        replaced.sold = BigInt::from(80);
+        replaced.sale = rate(2, 1);
         book.replace(std::slice::from_ref(&replaced)).unwrap();
         let second = post(
             &book,
@@ -633,10 +645,10 @@ mod tests {
                 8,
             ),
         );
-        assert_eq!(second["result"]["bought"], "50");
-        assert_eq!(second["result"]["sold"], "80");
-        assert_eq!(second["result"]["squared"]["numer"], "8000");
-        assert_eq!(second["result"]["squared"]["denom"], "2500");
+        assert_eq!(second["result"]["sale"]["numer"], "2");
+        assert_eq!(second["result"]["sale"]["denom"], "1");
+        assert_eq!(second["result"]["ratio"]["numer"], "80");
+        assert_eq!(second["result"]["ratio"]["denom"], "80");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use alloy_primitives::Address;
 use num_bigint::BigInt;
-use store_model::Spot;
+use store_model::{Rate, Spot};
 
 use super::{Error, VERSION};
 
@@ -22,38 +22,74 @@ pub(super) fn encode(spot: &Spot) -> Vec<u8> {
     out.push(VERSION);
     out.push(spot.hops);
     out.extend_from_slice(&spot.block.to_le_bytes());
-    push_int(&mut out, &spot.size);
-    push_int(&mut out, &spot.bought);
-    push_int(&mut out, &spot.sold);
+    push_int(&mut out, &spot.sale.numer);
+    push_int(&mut out, &spot.sale.denom);
+    match &spot.other {
+        None => out.push(0),
+        Some(other) => {
+            out.push(1);
+            push_int(&mut out, &other.numer);
+            push_int(&mut out, &other.denom);
+        }
+    }
     out
 }
 
-pub(super) fn decode(key: &[u8], body: &[u8]) -> Result<Spot, Error> {
-    if body.len() < 10 {
+/// A body from another version is skipped. A short current body is an error.
+pub(super) fn decode(key: &[u8], body: &[u8]) -> Result<Option<Spot>, Error> {
+    if key.len() != 40 {
+        return Err(Error::Store(
+            "spot key is not a token and a numeraire".into(),
+        ));
+    }
+    if body.is_empty() {
         return Err(Error::Store("spot row is short".into()));
     }
     if body[0] != VERSION {
-        return Err(Error::Store(format!("spot version {} is not 1", body[0])));
+        return Ok(None);
+    }
+    if body.len() < 10 {
+        return Err(Error::Store("spot row is short".into()));
     }
     let hops = body[1];
     let mut block = [0_u8; 8];
     block.copy_from_slice(&body[2..10]);
     let mut at = 10;
-    let size = take_int(body, &mut at)?;
-    let bought = take_int(body, &mut at)?;
-    let sold = take_int(body, &mut at)?;
+    let sale = rate(body, &mut at)?;
+    if at >= body.len() {
+        return Err(Error::Store("spot row is short".into()));
+    }
+    let other = match body[at] {
+        0 => {
+            at += 1;
+            None
+        }
+        1 => {
+            at += 1;
+            Some(rate(body, &mut at)?)
+        }
+        _ => return Err(Error::Store("spot other is not a flag".into())),
+    };
     if at != body.len() {
         return Err(Error::Store("spot row has trailing bytes".into()));
     }
-    Ok(Spot {
+    Ok(Some(Spot {
         token: Address::from_slice(&key[..20]),
         numeraire: Address::from_slice(&key[20..]),
-        size,
-        bought,
-        sold,
+        sale,
+        other,
         hops,
         block: u64::from_le_bytes(block),
-    })
+    }))
+}
+
+fn rate(body: &[u8], at: &mut usize) -> Result<Rate, Error> {
+    let numer = take_int(body, at)?;
+    let denom = take_int(body, at)?;
+    if numer <= BigInt::from(0) || denom <= BigInt::from(0) {
+        return Err(Error::Store("spot slope is not positive".into()));
+    }
+    Ok(Rate { numer, denom })
 }
 
 fn push_int(out: &mut Vec<u8>, value: &BigInt) {

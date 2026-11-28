@@ -1,15 +1,15 @@
-//! A spot is a sized round trip from one numeraire into a token and back.
+//! A reference price is the sale of a token into a numeraire.
 //!
-//! The route is one shape in both directions: the direct pair conduit, a path
-//! through one hub, or a path through two hubs. The size is the smallest
-//! numeraire amount both directions fully clear. A round trip that returns
-//! less than half that size is not a spot. The stored numbers are the size,
-//! the tokens bought, and the numeraire returned. Their squared price is
-//! `(size * sold) / bought²`. This crate does not read a feed answer.
+//! The price is the slope at half the direct conduit's width, as raw output
+//! over raw width. The other direction is stored beside it, inverted into
+//! those same units. A direct sale is kept when the directions disagree. One
+//! hub is used only when the direct conduit is absent, and only when its two
+//! directions agree within a factor of two. Native ETH copies wrapped ETH.
+//! This crate does not read a feed answer.
 
 mod price;
 mod run;
 
-pub use price::{mainnet_numeraires, price, rank_hubs, CustodialWrap, Edge, Numeraire, USDC, WETH};
+pub use price::{mainnet_numeraires, price, rank_hubs, CustodialWrap, Edge, USDC, WETH};
 pub use run::{conduit_edges, run};
-pub use store_model::Spot;
+pub use store_model::{Rate, Spot};

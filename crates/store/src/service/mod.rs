@@ -1,7 +1,7 @@
 //! Domain services. Each service speaks [`store_model`] records.
 //!
 //! [`Feeds`] stores directory rows, proxy configuration, phases, and answers.
-//! [`Spots`] stores one priced round trip per token and numeraire.
+//! [`Spots`] stores one reference price per token and numeraire.
 //! [`HeaderChain`] stores the checked header chain. [`Corpus`] stores receipt
 //! blocks. A caller parses, prices, or follows logs, then calls the service.
 

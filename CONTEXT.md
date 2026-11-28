@@ -333,7 +333,7 @@ The numeraire value of what a finished plan spent, the numeraire value of what i
 _Avoid_: acceptance bar, price impact
 
 **Spot**:
-The geometric mid of one sized round trip from a numeraire into a token and back along one route of pair conduits. The route is the direct pair, a path through one hub, or a path through two hubs, and the same route is used in both directions. The size is the smallest numeraire amount both directions fully clear. A round trip that returns less than half that size is not a spot. The stored record is that size, the tokens bought, and the numeraire returned. Wrapped ETH and USDC are the numeraires. Native ETH takes the custodial wrap of wrapped ETH, one for one. A spot is not an answer.
+The slope of selling the token into the numeraire, taken at half the width of the direct pair conduit. The other direction is stored beside it, inverted into the same units, and a reader reports their ratio. The sale stands when the two directions disagree. One hub is used only when that conduit is absent, and only when both directions of both legs agree within a factor of two. Two hubs are not a spot. Wrapped ETH and USDC are the numeraires. Native ETH copies the wrapped ETH spot. ETH in wrapped ETH is one for one. A spot is not an answer.
 _Avoid_: answer, quote, price curve, score
 
 **Acceptance bar**:

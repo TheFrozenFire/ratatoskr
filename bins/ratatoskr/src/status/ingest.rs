@@ -514,7 +514,9 @@ pub(crate) fn spot_lines(ingest: &Ingest) -> Vec<String> {
         return lines;
     }
     lines.push(fact("spots", &num(ingest.spots)));
-    lines.push("Each spot is a stored round trip of one token into the numeraire.".into());
+    lines.push(
+        "Each spot is the sale of one token into the numeraire at half the conduit width.".into(),
+    );
     lines
 }
 

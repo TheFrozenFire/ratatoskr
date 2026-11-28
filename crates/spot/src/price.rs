@@ -1,17 +1,21 @@
-//! Sized round trips through the direct pair, one hub, or two hubs.
+//! The sale slope at half a conduit's width.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap};
 
 use alloy_primitives::{address, Address};
 use num_bigint::BigInt;
 use routing::SlopeSegment;
-use store_model::Spot;
+use store_model::{Rate, Spot};
 
-/// Wrapped ETH. The numeraire for the ether sizes. Not a feed answer.
+/// Wrapped ETH. A numeraire. Not a feed answer.
 pub const WETH: Address = address!("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
-/// USDC. The numeraire for the dollar-token sizes. Not the dollar answer.
+/// USDC. A numeraire. Not the dollar answer.
 pub const USDC: Address = address!("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+/// A hub path is kept when the greater direction is at most this many times the lesser.
+const HUB_BAND: u32 = 2;
 
 /// Native token and the wrapped token it claims one for one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,14 +24,7 @@ pub struct CustodialWrap {
     pub wrapped: Address,
 }
 
-/// One numeraire and the sizes a round trip may spend, in that token's atoms.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Numeraire {
-    pub token: Address,
-    pub sizes: Vec<BigInt>,
-}
-
-/// One stored pair conduit, or the custodial wrap when `block` is absent.
+/// One stored pair conduit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub token_in: Address,
@@ -36,22 +33,9 @@ pub struct Edge {
     pub segments: Vec<SlopeSegment>,
 }
 
-/// Wrapped ETH at a hundredth, a tenth, and one ether. USDC at 100, 1,000, and 10,000.
-pub fn mainnet_numeraires() -> Vec<Numeraire> {
-    vec![
-        Numeraire {
-            token: WETH,
-            sizes: ints(&[10u64.pow(16), 10u64.pow(17), 10u64.pow(18)]),
-        },
-        Numeraire {
-            token: USDC,
-            sizes: ints(&[10u64.pow(8), 10u64.pow(9), 10u64.pow(10)]),
-        },
-    ]
-}
-
-fn ints(values: &[u64]) -> Vec<BigInt> {
-    values.iter().copied().map(BigInt::from).collect()
+/// Wrapped ETH and USDC.
+pub fn mainnet_numeraires() -> Vec<Address> {
+    vec![WETH, USDC]
 }
 
 /// Rank tokens by how many conduits name them.
@@ -80,63 +64,89 @@ pub fn rank_hubs<'a>(
     ranked.into_iter().map(|(token, _)| token).collect()
 }
 
-/// Spots for every token that clears a route into one of `numeraires`.
+/// Reference prices for every token that can sell into one of `numeraires`.
 ///
-/// Numeraires join the hub list even when they sit below `floor`. `wrap`
-/// inserts the one-for-one custodial wrap in both directions when that lane
-/// is not already a conduit. The result is ordered by token, then numeraire.
-/// The edges are borrowed. A pass over the live conduit set does not copy it.
+/// The direct conduit is the price. One hub is used only when that sale is
+/// absent. Numeraires join the hub list even when they sit below `floor`.
+/// Native ETH copies the wrapped token, and ETH in wrapped ETH is one for one.
+/// The result is ordered by token, then numeraire.
 pub fn price<'a>(
     edges: impl IntoIterator<Item = &'a Edge>,
     floor: usize,
     limit: usize,
-    numeraires: &[Numeraire],
+    numeraires: &[Address],
     wrap: Option<CustodialWrap>,
 ) -> Vec<Spot> {
     let edges: Vec<&Edge> = edges.into_iter().collect();
     let mut hubs = rank_hubs(edges.iter().copied(), floor, limit);
     for numeraire in numeraires {
-        if !hubs.contains(&numeraire.token) {
-            hubs.push(numeraire.token);
+        if !hubs.contains(numeraire) {
+            hubs.push(*numeraire);
         }
     }
-    let wrap_segments = custodial_segments();
-    let book = Book::build(&edges, wrap, &wrap_segments);
+    let book = Book::build(&edges);
     let mut tokens = BTreeSet::new();
     for (from, to) in book.lanes.keys() {
         tokens.insert(*from);
         tokens.insert(*to);
     }
-    let touched = both_ways(&book, &hubs);
+    if let Some(wrap) = wrap {
+        tokens.remove(&wrap.native);
+    }
     let mut spots = Vec::new();
     for token in tokens {
         for numeraire in numeraires {
-            if token == numeraire.token {
+            if token == *numeraire {
                 continue;
             }
-            let Some(hit) = best(&book, &touched, token, numeraire, &hubs) else {
-                continue;
-            };
-            spots.push(Spot {
-                token,
-                numeraire: numeraire.token,
-                size: hit.size,
-                bought: hit.bought,
-                sold: hit.sold,
-                hops: hit.hops,
-                block: hit.block,
-            });
+            if let Some(spot) = reference(&book, token, *numeraire, &hubs) {
+                spots.push(spot);
+            }
         }
     }
+    if let Some(wrap) = wrap {
+        if wrap.native != wrap.wrapped {
+            for numeraire in numeraires {
+                if *numeraire == wrap.native {
+                    continue;
+                }
+                if *numeraire == wrap.wrapped {
+                    spots.push(identity(wrap.native, wrap.wrapped));
+                    continue;
+                }
+                let Some(found) = spots
+                    .iter()
+                    .find(|spot| spot.token == wrap.wrapped && spot.numeraire == *numeraire)
+                else {
+                    continue;
+                };
+                let mut copy = found.clone();
+                copy.token = wrap.native;
+                spots.push(copy);
+            }
+        }
+    }
+    spots.sort_by(|left, right| {
+        left.token
+            .cmp(&right.token)
+            .then(left.numeraire.cmp(&right.numeraire))
+    });
     spots
 }
 
-struct Hit {
-    size: BigInt,
-    bought: BigInt,
-    sold: BigInt,
-    hops: u8,
-    block: u64,
+fn identity(token: Address, numeraire: Address) -> Spot {
+    let one = Rate {
+        numer: BigInt::from(1),
+        denom: BigInt::from(1),
+    };
+    Spot {
+        token,
+        numeraire,
+        sale: one.clone(),
+        other: Some(one),
+        hops: 1,
+        block: 0,
+    }
 }
 
 struct Lane<'a> {
@@ -148,24 +158,8 @@ struct Book<'a> {
     lanes: HashMap<(Address, Address), Lane<'a>>,
 }
 
-fn custodial_segments() -> Vec<SlopeSegment> {
-    let width: BigInt = BigInt::from(1) << 256;
-    vec![SlopeSegment {
-        width: width.clone(),
-        output: width,
-        action: routing::Action {
-            kind: 0,
-            pool: [0; 32],
-        },
-    }]
-}
-
 impl<'a> Book<'a> {
-    fn build(
-        edges: &[&'a Edge],
-        wrap: Option<CustodialWrap>,
-        wrap_segments: &'a [SlopeSegment],
-    ) -> Self {
+    fn build(edges: &[&'a Edge]) -> Self {
         let mut lanes = HashMap::new();
         for edge in edges {
             if edge.token_in == edge.token_out || edge.segments.is_empty() {
@@ -179,16 +173,6 @@ impl<'a> Book<'a> {
                 },
             );
         }
-        if let Some(wrap) = wrap {
-            if wrap.native != wrap.wrapped {
-                for (from, to) in [(wrap.native, wrap.wrapped), (wrap.wrapped, wrap.native)] {
-                    lanes.entry((from, to)).or_insert_with(|| Lane {
-                        block: None,
-                        segments: wrap_segments,
-                    });
-                }
-            }
-        }
         Self { lanes }
     }
 
@@ -197,175 +181,168 @@ impl<'a> Book<'a> {
     }
 }
 
-/// Hubs each token can both spend into and be paid from.
-fn both_ways(book: &Book, hubs: &[Address]) -> HashMap<Address, Vec<Address>> {
-    let hub_set: HashSet<Address> = hubs.iter().copied().collect();
-    let mut out: HashMap<Address, HashSet<Address>> = HashMap::new();
-    let mut inn: HashMap<Address, HashSet<Address>> = HashMap::new();
-    for (from, to) in book.lanes.keys() {
-        if hub_set.contains(to) {
-            out.entry(*from).or_default().insert(*to);
-        }
-        if hub_set.contains(from) {
-            inn.entry(*to).or_default().insert(*from);
-        }
+fn reference(book: &Book, token: Address, numeraire: Address, hubs: &[Address]) -> Option<Spot> {
+    if let Some(spot) = direct(book, token, numeraire) {
+        return Some(spot);
     }
-    let mut both = HashMap::new();
-    for (token, outgoing) in out {
-        let Some(incoming) = inn.get(&token) else {
+    let mut chosen: Option<Candidate> = None;
+    for hub in hubs {
+        if *hub == token || *hub == numeraire {
+            continue;
+        }
+        let Some(hit) = through_hub(book, token, numeraire, *hub) else {
             continue;
         };
-        let mut hubs: Vec<Address> = outgoing.intersection(incoming).copied().collect();
-        hubs.sort();
-        if !hubs.is_empty() {
-            both.insert(token, hubs);
+        let take = match &chosen {
+            None => true,
+            Some(current) => match spread_cmp(&hit.spread, &current.spread) {
+                Ordering::Less => true,
+                Ordering::Greater => false,
+                Ordering::Equal => *hub < current.hub,
+            },
+        };
+        if take {
+            chosen = Some(Candidate {
+                hub: *hub,
+                spread: hit.spread,
+                spot: hit.spot,
+            });
         }
     }
-    both
+    chosen.map(|candidate| candidate.spot)
 }
 
-fn best(
-    book: &Book,
-    touched: &HashMap<Address, Vec<Address>>,
-    token: Address,
-    numeraire: &Numeraire,
-    hubs: &[Address],
-) -> Option<Hit> {
-    let mut sizes: Vec<&BigInt> = numeraire
-        .sizes
-        .iter()
-        .filter(|size| *size > &BigInt::from(0))
-        .collect();
-    sizes.sort();
-    sizes.dedup();
-    let adjacent = touched.get(&token).map(Vec::as_slice).unwrap_or(&[]);
-    for size in sizes {
-        let mut won: Option<Hit> = None;
-        note(
-            &mut won,
-            round_trip(
-                book,
-                &[(numeraire.token, token)],
-                &[(token, numeraire.token)],
-                size,
-            ),
-        );
-        for hub in adjacent {
-            if *hub == token || *hub == numeraire.token {
-                continue;
-            }
-            note(
-                &mut won,
-                round_trip(
-                    book,
-                    &[(numeraire.token, *hub), (*hub, token)],
-                    &[(token, *hub), (*hub, numeraire.token)],
-                    size,
-                ),
-            );
+struct Candidate {
+    hub: Address,
+    spread: (BigInt, BigInt),
+    spot: Spot,
+}
+
+struct HubHit {
+    spread: (BigInt, BigInt),
+    spot: Spot,
+}
+
+fn direct(book: &Book, token: Address, numeraire: Address) -> Option<Spot> {
+    let lane = book.get(token, numeraire)?;
+    let sale = median(lane.segments)?;
+    let other = book
+        .get(numeraire, token)
+        .and_then(|back| median(back.segments))
+        .map(|rate| invert(&rate));
+    Some(Spot {
+        token,
+        numeraire,
+        sale,
+        other,
+        hops: 1,
+        block: lane.block.unwrap_or(0),
+    })
+}
+
+fn through_hub(book: &Book, token: Address, numeraire: Address, hub: Address) -> Option<HubHit> {
+    let token_hub = book.get(token, hub)?;
+    let hub_numeraire = book.get(hub, numeraire)?;
+    let numeraire_hub = book.get(numeraire, hub)?;
+    let hub_token = book.get(hub, token)?;
+    let sale = product(
+        &median(token_hub.segments)?,
+        &median(hub_numeraire.segments)?,
+    );
+    let other = invert(&product(
+        &median(numeraire_hub.segments)?,
+        &median(hub_token.segments)?,
+    ));
+    if !within_band(&sale, &other) {
+        return None;
+    }
+    let spread = spread(&sale, &other);
+    Some(HubHit {
+        spread,
+        spot: Spot {
+            token,
+            numeraire,
+            sale,
+            other: Some(other),
+            hops: 2,
+            block: earlier(token_hub.block, hub_numeraire.block),
+        },
+    })
+}
+
+/// The segment that contains half the positive width.
+///
+/// Width is summed in stored order, steepest first. The point `width / 2`
+/// belongs to the segment that starts on it: `cum <= half < next`.
+fn median(segments: &[SlopeSegment]) -> Option<Rate> {
+    let zero = BigInt::from(0);
+    let mut total = zero.clone();
+    for segment in segments {
+        if segment.width > zero && segment.output > zero {
+            total += &segment.width;
         }
-        for left in hubs {
-            if *left == token || *left == numeraire.token {
-                continue;
-            }
-            for right in adjacent {
-                if *right == token || *right == numeraire.token || right == left {
-                    continue;
-                }
-                note(
-                    &mut won,
-                    round_trip(
-                        book,
-                        &[(numeraire.token, *left), (*left, *right), (*right, token)],
-                        &[(token, *right), (*right, *left), (*left, numeraire.token)],
-                        size,
-                    ),
-                );
-            }
+    }
+    if total <= zero {
+        return None;
+    }
+    let half = total / 2;
+    let mut cum = zero.clone();
+    for segment in segments {
+        if segment.width <= zero || segment.output <= zero {
+            continue;
         }
-        if won.is_some() {
-            return won;
+        let next = &cum + &segment.width;
+        if cum <= half && half < next {
+            return Some(Rate {
+                numer: segment.output.clone(),
+                denom: segment.width.clone(),
+            });
         }
+        cum = next;
     }
     None
 }
 
-fn note(won: &mut Option<Hit>, hit: Option<Hit>) {
-    let Some(hit) = hit else {
-        return;
-    };
-    let replace = match won {
-        None => true,
-        Some(current) => {
-            hit.bought > current.bought || (hit.bought == current.bought && hit.hops < current.hops)
-        }
-    };
-    if replace {
-        *won = Some(hit);
+fn product(left: &Rate, right: &Rate) -> Rate {
+    Rate {
+        numer: &left.numer * &right.numer,
+        denom: &left.denom * &right.denom,
     }
 }
 
-fn round_trip(
-    book: &Book,
-    buy: &[(Address, Address)],
-    sell: &[(Address, Address)],
-    size: &BigInt,
-) -> Option<Hit> {
-    let (bought, buy_block) = through(book, buy, size)?;
-    let (sold, sell_block) = through(book, sell, &bought)?;
-    if &sold * 2 < *size {
-        return None;
+fn invert(rate: &Rate) -> Rate {
+    Rate {
+        numer: rate.denom.clone(),
+        denom: rate.numer.clone(),
     }
-    let block = match (buy_block, sell_block) {
+}
+
+fn within_band(sale: &Rate, other: &Rate) -> bool {
+    let band = BigInt::from(HUB_BAND);
+    let sale_cross = &sale.numer * &other.denom;
+    let other_cross = &sale.denom * &other.numer;
+    sale_cross <= &band * &other_cross && other_cross <= &band * &sale_cross
+}
+
+/// `(greater, lesser)` of the two direction crosses. Smaller is closer to one.
+fn spread(sale: &Rate, other: &Rate) -> (BigInt, BigInt) {
+    let left = &sale.numer * &other.denom;
+    let right = &sale.denom * &other.numer;
+    if left >= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+fn spread_cmp(left: &(BigInt, BigInt), right: &(BigInt, BigInt)) -> Ordering {
+    (&left.0 * &right.1).cmp(&(&right.0 * &left.1))
+}
+
+fn earlier(left: Option<u64>, right: Option<u64>) -> u64 {
+    match (left, right) {
         (Some(left), Some(right)) => left.min(right),
         (Some(block), None) | (None, Some(block)) => block,
         (None, None) => 0,
-    };
-    Some(Hit {
-        size: size.clone(),
-        bought,
-        sold,
-        hops: buy.len() as u8,
-        block,
-    })
-}
-
-/// Pay `input` along each lane. Every lane must cover the whole input and pay something.
-fn through(
-    book: &Book,
-    pairs: &[(Address, Address)],
-    input: &BigInt,
-) -> Option<(BigInt, Option<u64>)> {
-    let mut amount = input.clone();
-    let mut block: Option<u64> = None;
-    for (from, to) in pairs {
-        let lane = book.get(*from, *to)?;
-        amount = pay(lane, &amount)?;
-        block = match (block, lane.block) {
-            (Some(left), Some(right)) => Some(left.min(right)),
-            (None, Some(right)) => Some(right),
-            (Some(left), None) => Some(left),
-            (None, None) => None,
-        };
-    }
-    Some((amount, block))
-}
-
-fn pay(lane: &Lane, input: &BigInt) -> Option<BigInt> {
-    if input <= &BigInt::from(0) {
-        return None;
-    }
-    let mut width = BigInt::from(0);
-    for segment in lane.segments {
-        width += &segment.width;
-    }
-    if &width < input {
-        return None;
-    }
-    let paid = routing::quote(lane.segments, input);
-    if paid <= BigInt::from(0) {
-        None
-    } else {
-        Some(paid)
     }
 }

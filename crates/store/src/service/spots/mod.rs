@@ -1,7 +1,8 @@
 //! `spots.redb`. One row is one token in one numeraire.
 //!
-//! A pass writes the rows that changed, so a token that lost its route is gone. The
-//! table is not the feed answer table, and this file is not `feeds.redb`.
+//! A pass writes the rows that changed, so a token that lost its price is gone.
+//! A body from an older version is skipped. The table is not the feed answer
+//! table, and this file is not `feeds.redb`.
 
 mod pass;
 mod row;
@@ -18,7 +19,7 @@ pub enum Error {
 }
 
 const SPOTS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("spots");
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 fn db_err(err: impl std::fmt::Display) -> Error {
     Error::Store(err.to_string())
@@ -125,7 +126,9 @@ fn page_rows(
             {
                 continue;
             }
-            page.push(row::decode(key.value(), value.value())?);
+            if let Some(spot) = row::decode(key.value(), value.value())? {
+                page.push(spot);
+            }
         }
         Ok(page)
     })
@@ -139,7 +142,9 @@ fn token_rows(db: &impl ReadableDatabase, token: Address) -> Result<Vec<store_mo
             if !key.value().starts_with(token.as_slice()) {
                 break;
             }
-            page.push(row::decode(key.value(), value.value())?);
+            if let Some(spot) = row::decode(key.value(), value.value())? {
+                page.push(spot);
+            }
         }
         Ok(page)
     })
@@ -153,7 +158,7 @@ fn one_row(
     let key = row::pair_key(token, numeraire);
     with_table(db, None, |table| {
         match table.get(key.as_slice()).map_err(db_err)? {
-            Some(value) => Ok(Some(row::decode(&key, value.value())?)),
+            Some(value) => row::decode(&key, value.value()),
             None => Ok(None),
         }
     })

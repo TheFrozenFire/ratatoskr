@@ -126,7 +126,7 @@ pub(crate) struct Pipelines {
     pub(crate) state: bool,
     /// Chainlink feed directory, proxy configuration, and phase jobs.
     pub(crate) oracles: bool,
-    /// Sized round trips through pair conduits. Writes `spots.redb`.
+    /// Reference prices from pair conduits. Writes `spots.redb`.
     pub(crate) spots: bool,
 }
 

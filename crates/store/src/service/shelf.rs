@@ -88,8 +88,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use store_model::{
-        CurveRecord, DirectoryRow, HeaderRecord, ImmutableRow, MutableWrite, Put, Sighting, Spot,
-        TokenRecord, VenueRow, WorkJob, MAINNET_GENESIS_HASH, SAW_STATUS,
+        CurveRecord, DirectoryRow, HeaderRecord, ImmutableRow, MutableWrite, Put, Rate, Sighting,
+        Spot, TokenRecord, VenueRow, WorkJob, MAINNET_GENESIS_HASH, SAW_STATUS,
     };
 
     struct Temp(PathBuf);
@@ -241,9 +241,14 @@ mod tests {
             .replace(&[Spot {
                 token: token_in,
                 numeraire: token_out,
-                size: BigInt::from(1),
-                bought: BigInt::from(2),
-                sold: BigInt::from(3),
+                sale: Rate {
+                    numer: BigInt::from(2),
+                    denom: BigInt::from(1),
+                },
+                other: Some(Rate {
+                    numer: BigInt::from(3),
+                    denom: BigInt::from(1),
+                }),
                 hops: 1,
                 block: 8,
             }])

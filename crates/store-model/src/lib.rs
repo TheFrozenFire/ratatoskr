@@ -1,7 +1,7 @@
 //! Records the store services read and write.
 //!
 //! A record is the value a file holds. Parsing a directory, following a log,
-//! and pricing a round trip stay in the crates that do that work.
+//! and pricing a token stay in the crates that do that work.
 
 pub mod chain;
 pub mod conduit;
@@ -18,7 +18,7 @@ pub use feed::{
     Answer, AnswerPut, Configuration, DirectoryRow, Feed, Gauges, HistoryJob, Listing, Mismatch,
     ObservedAnswer, Phase, PhasePlan, ProxyHead, Read,
 };
-pub use spot::Spot;
+pub use spot::{Rate, Spot};
 
 pub use chain::{
     block_record_timestamp, decode_block_record, decode_block_records, decode_header_record,
