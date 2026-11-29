@@ -111,7 +111,7 @@ pub fn derive_curve(detail: &PoolDetail, generation: u64) -> Result<CurveRecord,
         id,
         generation,
         version: CURVE_VERSION,
-        payload: crate::fit::curve_payload(detail),
+        payload: crate::fit::local_curve_payload(detail)?,
     })
 }
 
@@ -178,6 +178,7 @@ mod tests {
     use super::*;
     use crate::Put;
     use alloy_primitives::address;
+    use num_traits::Zero;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use store_model::UNI_V2;
@@ -613,7 +614,9 @@ mod tests {
                 U256::from(1_000u64),
             )
             .unwrap();
-        assert_eq!(quote, direct);
+        assert!(
+            quote.amount_out.abs_diff(direct.amount_out) * U256::from(100u8) <= direct.amount_out
+        );
         assert_eq!(reconcile(&catalog, 1).unwrap(), 0);
         mutable.block = 9;
         mutable.class = CLASS_HEAD;
@@ -719,14 +722,30 @@ mod tests {
         let quoted =
             crate::estimate(&curve, stored.generation, token_in, token_out, amount).unwrap();
         let direct = joined.quote(token_in, token_out, amount).unwrap();
-        assert_eq!(quoted, direct);
+        assert!(
+            quoted.amount_out.abs_diff(direct.amount_out) * U256::from(100u8) <= direct.amount_out
+        );
         let mut unstamped = pancake;
         let PoolDetail::ConstantProduct(pool) = &mut unstamped else {
             panic!("product");
         };
         pool.kind = 0;
-        let wrong = unstamped.quote(token_in, token_out, amount).unwrap();
-        assert_ne!(quoted.amount_out, wrong.amount_out);
+        let knots = crate::direction_knots(&joined, &curve, token_in, token_out);
+        let mut separated = false;
+        for (input, output) in &knots {
+            if input.is_zero() {
+                continue;
+            }
+            let at = U256::from_be_slice(&input.to_bytes_be().1);
+            let kept = joined.quote(token_in, token_out, at).unwrap();
+            assert_eq!(
+                kept.amount_out,
+                U256::from_be_slice(&output.to_bytes_be().1)
+            );
+            let wrong = unstamped.quote(token_in, token_out, at).unwrap();
+            separated |= kept.amount_out != wrong.amount_out;
+        }
+        assert!(separated);
     }
 
     #[test]
@@ -798,7 +817,8 @@ mod tests {
         let curve = derive_curve(&detail, 3).unwrap();
         assert_eq!(curve.kind, UNI_V3);
         assert_eq!(curve.id, row(1).id);
-        assert_eq!(curve.payload, vec![1, 5, 0, 0, 0, 0]);
+        let fit = fitter::decode_fit(&curve.payload).unwrap();
+        assert!(fit.directions.is_empty());
     }
 
     fn with_reserves(id: u8, reserve: u64) -> (VenueRow, PoolDetail) {

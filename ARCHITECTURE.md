@@ -38,13 +38,13 @@ An unpriced quoting state stays in the catalog on the quoting-state stage. A tru
 
 The tick lens reads tick words for ticks the bitmap has named. The tick book is those words, stored for one generation. A page is one stored slice of the book.
 
-A concentrated pool with initialized ticks needs its tick book before fit, because the ladder and the sampling ceiling depend on the tick words. A pool with an empty tick bitmap goes from quoting state to fit.
+A concentrated pool with initialized ticks needs its tick book before fit, because its local quote depends on the tick words. A pool with an empty tick bitmap goes from quoting state to fit.
 
 A head-class refresh with an unchanged bitmap keeps the tick pages and marks them with the new generation. Any other new quoting state replaces the tick book.
 
 ## Fit
 
-Fit stores the price curve for one generation. A local quote is computed from the quote inputs. Selection may score formulas against a grid of those local quotes. The stored price curve is the formula selection keeps, or a skipped curve.
+Fit stores the price curve for one generation. The curve is the pool's own local quotes at the kept inputs. A quote between those inputs is the straight chord. A direction that does not pay is omitted. A pool with no priced direction stores an empty curve.
 
 Fit reads local quotes of the quote inputs. The live stages are configuration, quoting state, the tick book, fit, and the pair conduit. `venue::pause_work` in `crates/venue/src/lib.rs` stops those stages from claiming more work, and header and discovery reads wait with them. Peer sessions stay connected. `venue::resume_work` lets the same stages claim again. SIGUSR1 pauses and SIGUSR2 resumes. The status view's `p` key sends `POST /pause` or `POST /resume` to the exporter in that same process. A new quoting state drops the price curve.
 
@@ -72,7 +72,7 @@ A concentrated-liquidity position is an NFT and stays out of the set. A transfer
 
 A hub label is the directed quote from a token to one hub. The opposite direction is a different label. When both labels name the same hub, the candidate is `hop_num / hop_den` in `crates/routing/src/hub.rs`. When the labels name different hubs, the candidate inserts the quote from the first hub to the second, `two_hub_num / two_hub_den`. The direct quote stays in the candidate set. Each candidate enters as its numerator times the other quote's denominator, and the choice is the maximum of those keys. Which hub wins can change with the input. A quote through a token that is not one of those hubs can beat both the direct quote and the hub quote.
 
-The stage runs after fit. A curve write queues the ordered pairs of its priced directions. The first pass of a state run also queues pairs whose stored conduit is missing or behind the curves already in the catalog. The merge reads slope segments from `estimate` at the origin, the sampling ceiling, and the grid fractions of that ceiling. It does not hold a curve lease while it merges.
+The stage runs after fit. A curve write queues the ordered pairs of its priced directions. The first pass of a state run also queues pairs whose stored conduit is missing or behind the curves already in the catalog. The merge reads slope segments from the kept knots of each direction. It does not hold a curve lease while it merges.
 
 ## Searcher
 

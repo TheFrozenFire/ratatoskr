@@ -29,7 +29,7 @@ fn cp_99_buys_ninety_nine_percent_of_the_output() {
 }
 
 #[test]
-fn a_local_product_curve_quotes_off_the_grid() {
+fn a_local_product_curve_stays_within_one_percent() {
     let token0 = address!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     let token1 = address!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     let detail = PoolDetail::ConstantProduct(ConstantProduct {
@@ -47,23 +47,59 @@ fn a_local_product_curve_quotes_off_the_grid() {
     let curve = crate::state::curve_for_snapshot(&detail, 7).unwrap();
     assert_eq!(curve.version, CURVE_VERSION);
     assert_eq!(curve.generation, 7);
-    assert_eq!(curve.payload[0], 1);
-    assert_eq!(curve.payload[1], 0);
     let off = U256::from(2_500u64);
     for (token_in, token_out) in [(token0, token1), (token1, token0)] {
         let fitted = super::estimate(&curve, 7, token_in, token_out, off).unwrap();
         let direct = detail.quote(token_in, token_out, off).unwrap();
-        assert_eq!(fitted.amount_out, direct.amount_out);
-        assert_eq!(fitted.fee_paid, direct.fee_paid);
+        assert!(within_one_percent(fitted.amount_out, direct.amount_out));
         assert!(!fitted.exhausted);
     }
     let zero = super::estimate(&curve, 7, token0, token1, U256::ZERO).unwrap();
     assert_eq!(zero.amount_out, U256::ZERO);
     assert_eq!(zero.fee_paid, U256::ZERO);
+    let knots = super::direction_knots(&detail, &curve, token0, token1);
+    assert!(knots.len() > 2);
+    assert!(knots.len() <= 101);
+    for (input, output) in knots.iter().skip(1) {
+        let amount = u256_from(input);
+        let direct = detail.quote(token0, token1, amount).unwrap();
+        assert_eq!(direct.amount_out, u256_from(output));
+    }
+    for pair in knots.windows(2).skip(1) {
+        let left = u256_from(&pair[0].0);
+        let right = u256_from(&pair[1].0);
+        if right <= left + U256::from(1u8) {
+            continue;
+        }
+        for num in [1u8, 2] {
+            let at = left + (right - left) * U256::from(num) / U256::from(3u8);
+            if at <= left || at >= right {
+                continue;
+            }
+            let fitted = super::estimate(&curve, 7, token0, token1, at).unwrap();
+            let direct = detail.quote(token0, token1, at).unwrap();
+            assert!(
+                within_one_percent(fitted.amount_out, direct.amount_out),
+                "at {at} fitted {} pool {}",
+                fitted.amount_out,
+                direct.amount_out
+            );
+        }
+    }
+    let last = u256_from(&knots.last().unwrap().0);
+    let at_end = super::estimate(&curve, 7, token0, token1, last).unwrap();
+    assert!(!at_end.exhausted);
+    assert_eq!(
+        at_end.amount_out,
+        detail.quote(token0, token1, last).unwrap().amount_out
+    );
+    let past = super::estimate(&curve, 7, token0, token1, last + U256::from(1u8)).unwrap();
+    assert!(past.exhausted);
+    assert_eq!(past.amount_out, at_end.amount_out);
 }
 
 #[test]
-fn a_local_concentrated_curve_quotes_off_the_grid() {
+fn a_local_concentrated_curve_stays_within_one_percent() {
     let token0 = address!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     let token1 = address!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     let liquidity = 1_000_000_i128;
@@ -102,29 +138,25 @@ fn a_local_concentrated_curve_quotes_off_the_grid() {
     assert!(fit
         .directions
         .iter()
-        .all(|direction| direction.name == "ladder"));
+        .all(|direction| direction.name == "chord"));
     assert_eq!(fit.directions.len(), 2);
     let off = U256::from(1_000u64);
     for (token_in, token_out) in [(token0, token1), (token1, token0)] {
         let fitted = super::estimate(&curve, 4, token_in, token_out, off).unwrap();
         let direct = detail.quote(token_in, token_out, off).unwrap();
-        assert_eq!(fitted.amount_out, direct.amount_out);
+        assert!(within_one_percent(fitted.amount_out, direct.amount_out));
     }
 }
 
-#[test]
-fn grid_is_increasing_and_ends_at_the_domain() {
-    let max_in = U256::from(1_000_000_000u64);
-    let amounts = grid_amounts(max_in);
-    assert_eq!(amounts.len(), GRID.len());
-    assert_eq!(amounts.first().unwrap().1, max_in / U256::from(10_000u32));
-    assert_eq!(amounts.last().unwrap().1, max_in);
-    for pair in amounts.windows(2) {
-        assert!(pair[0].1 < pair[1].1);
+fn within_one_percent(got: U256, exact: U256) -> bool {
+    if exact.is_zero() {
+        return got.is_zero();
     }
-    let tiny = grid_amounts(U256::from(50u64));
-    let mut seen = tiny.clone();
-    seen.dedup_by_key(|(_, amount)| *amount);
-    assert_eq!(seen.len(), tiny.len());
-    assert_eq!(tiny.last().unwrap().0, "1");
+    let diff = got.abs_diff(exact);
+    diff * U256::from(100u8) <= exact
+}
+
+fn u256_from(value: &num_bigint::BigInt) -> U256 {
+    let (_, bytes) = value.to_bytes_be();
+    U256::from_be_slice(&bytes)
 }

@@ -1,42 +1,22 @@
-//! Local sample of one pool snapshot.
+//! Capacity of one snapshot, and the knots stored on its curve.
 //!
-//! A direction's domain is the largest input that still has a price. The grid
-//! is fractions of that input. Each sample carries this crate's quote of the
-//! ingested snapshot.
+//! The knots are the pool's own quotes. This module does not choose them.
 
-use super::domain::{domain_max, grid_amounts};
+use super::domain::domain_max;
 use crate::state::{join_detail, PoolState};
 use alloy_primitives::{Address, B256, U256};
-use chain::detail::{PoolDetail, Quote};
+use chain::detail::PoolDetail;
+use fitter::Formula;
 use num_bigint::{BigInt, Sign};
+use num_traits::Zero;
 
 pub(super) const MAX_LEGS: usize = 4;
 pub(super) const PAGE: usize = 32;
 
-pub(super) struct Sample {
-    pub(super) role: &'static str,
-    pub(super) fraction: Option<&'static str>,
-    pub(super) amount_in: U256,
-    pub(super) local_out: Option<U256>,
-}
-
-pub(super) struct Direction {
-    pub(super) token_in: Address,
-    pub(super) token_out: Address,
-    pub(super) max_in: U256,
-    pub(super) samples: Vec<Sample>,
-}
-
-pub(super) struct PoolPlan {
-    pub(super) missing: Option<String>,
-    pub(super) detail: Option<PoolDetail>,
-    pub(super) directions: Vec<Direction>,
-}
-
-/// Smallest grid knot is `1/10_000` of `max_in`. A smaller domain rounds to 0.
+/// A domain smaller than this does not fill a sample on the work plan.
 pub(crate) const SAMPLE_FLOOR: u64 = 10_000;
 
-/// How much of the quote grid this snapshot can fill.
+/// How much priced input this snapshot has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TradeCapacity {
     pub any_positive: bool,
@@ -74,57 +54,18 @@ pub(crate) fn trade_capacity(detail: &PoolDetail) -> TradeCapacity {
 /// A missing snapshot is kept. Zero reserves, an empty concentrated book, and
 /// an uninitialized price are not. A one-wei pool is.
 pub(crate) fn has_trade_size(kind: u8, id: B256, state: PoolState) -> bool {
-    if state.immutable.is_none() || state.mutable.is_none() {
+    let (Some(immutable), Some(mutable)) = (&state.immutable, &state.mutable) else {
         return true;
-    }
-    let plan = plan_of(kind, id, state);
-    if plan.missing.is_some() {
-        return true;
-    }
-    if matches!(plan.detail, Some(PoolDetail::Failed(_))) {
-        return true;
-    }
-    plan.directions.iter().any(|dir| !dir.max_in.is_zero())
-}
-
-pub(super) fn plan_of(kind: u8, id: B256, state: PoolState) -> PoolPlan {
-    let (immutable, mutable) = match (&state.immutable, &state.mutable) {
-        (Some(immutable), Some(mutable)) => (immutable, mutable),
-        _ => {
-            return PoolPlan {
-                missing: Some("missing snapshot".into()),
-                detail: None,
-                directions: Vec::new(),
-            };
-        }
     };
-    let detail = match join_detail(immutable, &mutable.body, &state.ticks, kind, id) {
-        Ok(detail) => detail,
-        Err(err) => {
-            return PoolPlan {
-                missing: Some(err),
-                detail: None,
-                directions: Vec::new(),
-            };
-        }
+    let Ok(detail) = join_detail(immutable, &mutable.body, &state.ticks, kind, id) else {
+        return true;
     };
-    let pairs = pairs_of(&detail);
-    let directions = pairs
+    if matches!(detail, PoolDetail::Failed(_)) {
+        return true;
+    }
+    pairs_of(&detail)
         .into_iter()
-        .map(|(token_in, token_out)| direction_of(&detail, token_in, token_out))
-        .collect();
-    PoolPlan {
-        missing: None,
-        detail: Some(detail),
-        directions,
-    }
-}
-
-pub(super) fn bigint_from_u256(value: U256) -> BigInt {
-    match u128::try_from(value) {
-        Ok(small) => BigInt::from(small),
-        Err(_) => BigInt::from_bytes_le(Sign::Plus, &value.to_le_bytes::<32>()),
-    }
+        .any(|(token_in, token_out)| !domain_max(&detail, token_in, token_out).0.is_zero())
 }
 
 pub(super) fn pairs_of(detail: &PoolDetail) -> Vec<(Address, Address)> {
@@ -152,70 +93,26 @@ pub(super) fn legs(detail: &PoolDetail) -> Vec<Address> {
     }
 }
 
-pub(super) fn direction_of(
-    detail: &PoolDetail,
-    token_in: Address,
-    token_out: Address,
-) -> Direction {
-    let (max_in, _) = domain_max(detail, token_in, token_out);
-    let mut samples = Vec::new();
-    if !max_in.is_zero() {
-        for (fraction, amount) in grid_amounts(max_in) {
-            samples.push(sample_at(
-                detail,
-                token_in,
-                token_out,
-                "grid",
-                Some(fraction),
-                amount,
-            ));
-        }
-    }
-    Direction {
-        token_in,
-        token_out,
-        max_in,
-        samples,
-    }
-}
-
-pub(super) fn sample_at(
-    detail: &PoolDetail,
-    token_in: Address,
-    token_out: Address,
-    role: &'static str,
-    fraction: Option<&'static str>,
-    amount_in: U256,
-) -> Sample {
-    let mut sample = Sample {
-        role,
-        fraction,
-        amount_in,
-        local_out: None,
-    };
-    if let Ok(quote) = detail.quote(token_in, token_out, amount_in) {
-        fill_local(&mut sample, &quote);
-    }
-    sample
-}
-
-pub(super) fn fill_local(sample: &mut Sample, quote: &Quote) {
-    sample.local_out = Some(quote.amount_out);
-}
-
-/// Knots `estimate` accepts on one direction: the origin, the sampling ceiling,
-/// and the grid fractions of that ceiling. A fraction `estimate` refuses is omitted.
+/// Kept quotes of one direction, with the origin in front.
+///
+/// The origin chord is the price of the smallest input that pays. Inputs past
+/// the last knot stay at that knot's output.
 pub fn direction_knots(
     detail: &PoolDetail,
     curve: &crate::state::CurveRecord,
     token_in: Address,
     token_out: Address,
 ) -> Vec<(BigInt, BigInt)> {
+    let _ = detail;
+    stored_knots(curve, token_in, token_out)
+}
+
+pub(super) fn stored_knots(
+    curve: &crate::state::CurveRecord,
+    token_in: Address,
+    token_out: Address,
+) -> Vec<(BigInt, BigInt)> {
     let mut knots = vec![(BigInt::from(0), BigInt::from(0))];
-    let (max_in, _) = domain_max(detail, token_in, token_out);
-    if max_in.is_zero() {
-        return knots;
-    }
     if curve.version != crate::state::CURVE_VERSION {
         return knots;
     }
@@ -232,19 +129,40 @@ pub fn direction_knots(
     else {
         return knots;
     };
-    for (_, amount) in grid_amounts(max_in) {
-        let input = bigint_from_u256(amount);
-        if amount.is_zero() {
-            knots.push((input, BigInt::from(0)));
+    let Formula::Chord { knots: kept } = &direction.formula else {
+        return knots;
+    };
+    for (input, output) in kept {
+        if input.sign() != Sign::Plus || output.sign() == Sign::Minus {
             continue;
         }
-        let Some(output) = fitter::eval_formula(&direction.formula, &input) else {
-            continue;
-        };
-        if super::estimate::accept_output(&output).is_err() {
+        if knots.last().is_some_and(|last| input <= &last.0) {
             continue;
         }
-        knots.push((input, output));
+        knots.push((input.clone(), output.clone()));
     }
     knots
+}
+
+pub(super) fn output_at(knots: &[(BigInt, BigInt)], input: &BigInt) -> BigInt {
+    if input.sign() != Sign::Plus || input.is_zero() || knots.len() < 2 {
+        return BigInt::from(0);
+    }
+    let last = knots.last().expect("at least two knots");
+    if input >= &last.0 {
+        return last.1.clone();
+    }
+    for pair in knots.windows(2) {
+        if input > &pair[1].0 {
+            continue;
+        }
+        let span = &pair[1].0 - &pair[0].0;
+        if span.is_zero() {
+            return pair[0].1.clone();
+        }
+        let rise = &pair[1].1 - &pair[0].1;
+        let dx = input - &pair[0].0;
+        return &pair[0].1 + rise * dx / span;
+    }
+    BigInt::from(0)
 }

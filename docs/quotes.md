@@ -8,7 +8,7 @@ A stored price curve and a local quote are two amounts.
 
 The optimizer pays a stored price curve through `routing::quote` on slope segments in `crates/routing/src/lib.rs`. The searcher returns those segments. A local quote is `chain::detail::PoolDetail::quote` in `crates/chain/src/detail/mod.rs`, computed from the quote inputs.
 
-Output that matches the stored segments does not mean the local quote matches that curve at a size the grid did not sample. A change to local-quote code does not change a stored plan until that kind's curves are written again and the pair conduits those curves feed are rebuilt. The state pipeline's fit stage writes the curve. `ratatoskr --refresh-kinds` re-reads the named kinds through the detail lens at one chain head, stores each curve, and drains the conduit jobs that write queued. A concentrated pool whose tick book is not kept stores no curve.
+At a kept input the stored curve and the local quote are the same amount. Between kept inputs the stored curve is the chord, and that chord stays within one percent of the local quote when the search finished inside its quote budget. A change to local-quote code does not change a stored plan until that kind's curves are written again and the pair conduits those curves feed are rebuilt. The state pipeline's fit stage writes the curve. `ratatoskr --refresh-kinds` re-reads the named kinds through the detail lens at one chain head, stores each curve, and drains the conduit jobs that write queued. A concentrated pool whose tick book is not kept stores no curve.
 
 ## Local quote
 

@@ -212,45 +212,9 @@ _Avoid_: the function, fit, curve, formula, quote
 One ordered pair of tokens, input then output.
 _Avoid_: side, leg, pair
 
-**Formula**:
-A named closed form that produces the output of a price curve on one direction.
-_Avoid_: price curve, function, model
-
-**Product formula**:
-The formula of a constant-product pool.
-_Avoid_: reserve, constant-product pool
-
-**Ladder**:
-The formula of a concentrated pool.
-_Avoid_: tick walk, concentrated quote, v3 math
-
-**Structural formula**:
-A formula whose parameters are quote inputs, such as the product formula, the ladder, a stableswap, a weighted Balancer pool, a stable Balancer pool, or a bin.
-_Avoid_: sample formula, canonical pool
-
-**Sample formula**:
-A formula drawn through knots on the grid, such as a chord, a cubic, a residual, or a wave.
-_Avoid_: structural formula, interpolation, chain quote
-
 **Knot**:
-One input amount and the output amount a sample formula is drawn through.
+One kept input and the pool's own local quote at that input. The estimate between two knots is the straight chord. The piece from zero to the first positive knot is the ray through the smallest input that pays.
 _Avoid_: grid, holdout, label
-
-**Grid**:
-The series of quotes used to sample a price curve. Each point is a fraction of the sampling ceiling.
-_Avoid_: knots, chain quotes, domain
-
-**Sampling ceiling**:
-The largest input on a direction that still has a price.
-_Avoid_: max in, balance, reserve, domain
-
-**Holdout**:
-A grid point at one quarter or four fifths of the sampling ceiling, withheld from choosing a formula's parameters and used only to score the formula.
-_Avoid_: knot, label, test set
-
-**Label**:
-The output amount a formula is scored against. A label names its source.
-_Avoid_: chain quote, local quote
 
 **Local quote**:
 An output amount computed from the quote inputs.
@@ -337,20 +301,12 @@ The opening slope of the pool that pays the most on the first piece of the direc
 _Avoid_: answer, quote, price curve, score
 
 **Acceptance bar**:
-The worst relative error a stored formula is allowed on its labels: ten basis points.
+The worst relative miss a stored chord is allowed against the local quote: one percent of that quote. The stored score is the miss that was reached, in basis points. One percent is 100.
 _Avoid_: score, tolerance
 
 **Skipped curve**:
-A price curve that names no formula.
+A price curve with no priced direction.
 _Avoid_: unpriced, failed read
-
-**Canonical pool**:
-A pool whose structural formula is treated as determined by the quote inputs: a constant-product pool, a concentrated pool, an equal-weight or stable Balancer pool, or a stableswap.
-_Avoid_: canonical factory
-
-**Selection**:
-The choice of one formula for a direction by scoring candidates against labels.
-_Avoid_: fit, derive, estimate
 
 ### History
 
@@ -527,7 +483,7 @@ A dirty mark that liquidity positions changed.
 _Avoid_: tick page, head class
 
 **Fit**:
-The stage that stores a price curve for one generation, computed from local quotes of the quote inputs.
+The stage that stores a price curve for one generation. The curve is the pool's own local quotes at the kept inputs.
 _Avoid_: selection, snapshot, sync
 
 **Stage**:
@@ -544,7 +500,7 @@ _Avoid_: sample catalog
 
 **Sample catalog**:
 A smaller copy of pool identities, used for a trial.
-_Avoid_: live catalog, quote record, grid
+_Avoid_: live catalog, quote record, price curve
 
 ### Feeds
 
@@ -573,19 +529,17 @@ _Avoid_: price, quote, spot
 - A **Mismatch** does not replace stored **Configuration**
 - An **Unpriced** quoting state keeps the **Pool identity** and has no **Price curve** and no **Tick book**
 - **Tick words** belong to a **Tick book**. A **Tick bitmap** is part of the **Quoting state** and names which ticks exist
-- A **Price curve** belongs to one **Generation**. Each **Direction** has one **Formula**, or the record is a **Skipped curve**
-- A **Product formula** is determined by the two **Reserves** and the **Pool fee**
-- A **Ladder** is determined by the **Price**, the in-range **Liquidity**, and the **Tick words**
-- A **Hook** is part of a concentrated pool's **Configuration**. A **Protocol fee** sits on its **Quoting state**. Neither is a parameter of the **Ladder**
-- A **Stableswap** price curve is determined by **Curve coin** balances, **Amplification**, rates, and the **Pool fee**
-- A weighted **Balancer pool**'s price curve is determined by the two balances, the two **Weights**, and the **Pool fee**
-- A stable **Balancer pool**'s price curve is determined by the balances, **Amplification**, and the **Pool fee**
-- A **Metric pool**'s structural formula is its current **Bin**
+- A **Price curve** belongs to one **Generation**. Each **Direction** stores the kept **Local quote**s. A direction that does not pay is absent. A record with no directions is a **Skipped curve**
+- A constant-product pool's **Local quote** is determined by the two **Reserves** and the **Pool fee**
+- A concentrated pool's **Local quote** is determined by the **Price**, the in-range **Liquidity**, and the **Tick words**
+- A **Hook** is part of a concentrated pool's **Configuration**. A **Protocol fee** sits on its **Quoting state**. Both enter that pool's local quote
+- A **Stableswap** local quote is determined by **Curve coin** balances, **Amplification**, rates, and the **Pool fee**
+- A weighted **Balancer pool**'s local quote is determined by the two balances, the two **Weights**, and the **Pool fee**
+- A stable **Balancer pool**'s local quote is determined by the balances, **Amplification**, and the **Pool fee**
+- A **Metric pool**'s local quote is its current **Bin**
 - A **Crypto pool**'s **Local quote** is the crypto invariant on its balances, precisions, price scales, amplification, and gamma. It is not a spot line. A stableswap with gamma zero and without the crypto flag stays on the stableswap invariant
-- **Selection** scores formulas against **Labels**. A label whose source is a **Local quote** is that local amount
-- A **Grid** is the series of quotes used to sample a **Price curve**. A **Knot** is a grid point a **Sample formula** is drawn through. A **Holdout** is a grid point that is not a knot
+- A **Knot** is one kept input and the pool's output there. The **Estimate** between knots is the chord. At a knot the estimate equals the local quote
 - An **Estimate** is read from the stored **Price curve**. A **Local quote** is read from the **Quote inputs**
-- A **Canonical pool** is a shape whose **Structural formula** is determined by the quote inputs. A **Metric pool**, a **Crypto pool**, and a **Failed read** are not canonical pools
 - A **Bloom hit** becomes pool identities only after the **Receipt bundle** is read and a **Creation event** matches
 - The **Corpus** is a partial set of **Receipt bundles**. It does not replace a **List** or a bloom walk
 - A **Hole** does not move a **Cursor**, and a hole is not a gap in the **Header chain**
@@ -609,19 +563,19 @@ _Avoid_: price, quote, spot
 ## Example dialogue
 
 > **Dev:** "When we build a price curve, do we call the quoter at a few sizes?"
-> **Domain expert:** "No. **Fit** stores a **Price curve** from the **Quote inputs**: the **Configuration**, the **Quoting state**, and the **Tick book**. A **Local quote** is an output computed from those records. **Selection** may score formulas on a **Grid** of local quotes."
+> **Domain expert:** "**Fit** stores a **Price curve** from the **Quote inputs**: the **Configuration**, the **Quoting state**, and the **Tick book**. A **Local quote** is an output computed from those records. The curve keeps the pool's own local quotes. A quote between two **Knots** is the straight chord."
 
-> **Dev:** "So the product formula is the reserves and the fee?"
-> **Domain expert:** "The **Product formula** is the formula of a **Constant-product pool**. That formula is determined by the two **Reserves** and the **Pool fee**. The reserves are inputs. They are not the formula."
+> **Dev:** "So the stored curve is the reserves and the fee?"
+> **Domain expert:** "No. A constant-product pool's **Local quote** is determined by the two **Reserves** and the **Pool fee**. The stored curve is that quote at the kept inputs. The reserves are inputs. They are not the curve."
 
 > **Dev:** "And a concentrated pool?"
-> **Domain expert:** "The **Ladder** is determined by the **Price**, the in-range **Liquidity**, and the **Tick words**. The price and the liquidity are on the **Quoting state**. The tick words are the **Tick book**. The **Tick bitmap**, also on the quoting state, only names which ticks exist. A **Hook** is configuration. The **Protocol fee** is quoting state. Neither is a parameter of the ladder."
+> **Domain expert:** "Its local quote is determined by the **Price**, the in-range **Liquidity**, and the **Tick words**. The price and the liquidity are on the **Quoting state**. The tick words are the **Tick book**. The **Tick bitmap**, also on the quoting state, only names which ticks exist. A **Hook** is configuration. The **Protocol fee** is quoting state. Both enter that quote. The stored curve is still the kept quotes."
 
-> **Dev:** "What is the grid?"
-> **Domain expert:** "The **Grid** is the series of quotes used to sample the **Price curve**. Each point is a fraction of the **Sampling ceiling**. A **Holdout**, at one quarter or four fifths of that ceiling, is scored and is not used to choose parameters. A **Knot** is a grid point a **Sample formula** is drawn through."
+> **Dev:** "Which inputs are kept?"
+> **Domain expert:** "The smallest input that pays, and the last input that still increases the output. Further knots are the inputs where the chord misses the pool by the most. A piece is finished when that miss is at most one percent of the pool's output. At most 100 positive inputs are kept."
 
 > **Dev:** "What about a pool with nothing to price?"
-> **Domain expert:** "An **Unpriced** quoting state keeps the **Pool identity** and stores no **Price curve**. A **Skipped curve** is a stored price curve that names no **Formula**. A **Failed read** means the detail read's fields did not come back."
+> **Domain expert:** "An **Unpriced** quoting state keeps the **Pool identity** and stores no **Price curve**. A **Skipped curve** is a stored price curve with no priced direction. A **Failed read** means the detail read's fields did not come back."
 
 ## Example dialogue: finding a pool
 
@@ -654,25 +608,25 @@ _Avoid_: price, quote, spot
 ## Flagged ambiguities
 
 - **"Curve"** is a **Curve pool** or, loosely, a **Price curve**. Say one of those. "Curve" alone is not a term.
-- **"Quote"** is a **Local quote** or the verb. Name the object. A **Label** is what **Selection** scores, and the label names its source. An amount computed from the quote inputs is a **Local quote** even when the selector's label field is still called chain output.
+- **"Quote"** is a **Local quote** or the verb. Name the object. An amount computed from the quote inputs is a **Local quote**. The amount a stored price curve assigns is an **Estimate**.
 - **"Catalog"** is the **Venue catalog**, the **Sample catalog**, or the **Peer directory**. Say which.
 - **"Generation"** identifies one **Quoting state**. A version identifies the schema of a **Price curve**. A generation is not a version.
 - **"Head"** is the newest block a **Peer** reports, or a **Head class**. The block-pinned record is the **Quoting state**.
 - **"Hit"** is a **Bloom hit**, a **Discovery hit**, or a **Watch** mark.
-- **"Sample"** is a **Sample catalog** or one point of a **Grid**.
+- **"Sample"** is a **Sample catalog**. One kept point of a price curve is a **Knot**.
 - **"Body"** is a **Block body**, which is not stored, or the era1 receipt bytes in the **Discovery store**. The corpus object is a **Receipt bundle**.
 - **"Peer"** is a node. The **Peer service** is the process. The **Peer directory** is the sightings and summaries.
 - **"Index"** is a **List** or a position in a **Tick bitmap**. A list names pools. A bitmap names ticks.
-- **"Canonical"** is a **Canonical factory** or a **Canonical pool**. The factory is an emitter we accept. The pool is a shape whose structural formula is determined by the quote inputs.
+- **"Canonical"** is a **Canonical factory**. The factory is an emitter we accept.
 - **"State"** is **Chain state**, **Quoting state**, or the **State pipeline**. The quoting state is one record. The state pipeline is the work that writes configuration, quoting state, the tick book, the price curve, and the pair conduit.
 - The joined inputs a local quote reads are the **Quote inputs**. **Configuration**, **Quoting state**, and **Tick book** name the individual records.
 - **"Details"** is the detail read. That read writes **Configuration** and **Quoting state** together. The **Tick book** is the following read.
 - **"Sync"** is a refresh of **Quoting state**, or the read of the **Tick book**. Say which record.
 - **Discovery** is the pipeline that writes pool identities. A **Discovery hit** is one log's asset or pool identity.
-- **"Fit"** is the stage that stores a **Price curve**. The choice among formulas inside that stage is **Selection**.
-- **"The function"** is not a name for a **Price curve** or a **Formula**.
+- **"Fit"** is the stage that stores a **Price curve**. The curve is the kept local quotes.
+- **"The function"** is not a name for a **Price curve**.
 - **"Route"** and **"hop"** are not names for a **Pair conduit**. The conduit is one ordered pair of tokens. A path through a third token is a composition of pair conduits. A **Basket** is the count of fixed-weight outputs. It is not a pair conduit.
-- A **Score** marks a finished **Plan** in one numeraire. The **Searcher** and the **Optimizer** quote in the tokens' own units. The prices are read after the plan exists. An **Acceptance bar** is the formula error of a stored price curve, and it is a different number.
-- **Unequal-weight Balancer.** The local quote and the stored weighted formula are both determined by balances, weights, and the pool fee, and they are different evaluations. Selection can store a **Sample formula** instead. Do not treat the local quote and the stored formula as one object.
+- A **Score** marks a finished **Plan** in one numeraire. The **Searcher** and the **Optimizer** quote in the tokens' own units. The prices are read after the plan exists. An **Acceptance bar** is the chord's miss against the local quote, and it is a different number.
+- **Unequal-weight Balancer.** The local quote is determined by balances, weights, and the pool fee. The stored curve is that quote at the kept inputs. A chord between knots is not the local quote.
 - **Crypto pool.** Its local quote is the crypto invariant on balances, precisions, price scales, amplification, and gamma. That quote is not a spot line. Gamma zero without the crypto flag stays on the stableswap.
 - **Kind and shape.** Kind is the family on the pool identity. Shape is the quoting rule of the pool.

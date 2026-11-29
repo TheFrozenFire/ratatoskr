@@ -1,22 +1,20 @@
-//! Local samples and the curve stored for a pool snapshot.
+//! The curve stored for a pool snapshot.
 //!
-//! [`domain`] is the largest input that still has a price, and the grid of
-//! fractions of that input. [`plan`] quotes that grid on the ingested snapshot.
-//! [`curve`] chooses the stored formula from those quotes.
-//! [`estimate`] quotes a stored curve.
+//! [`sample`] keeps the inputs where the pool's own quote is the curve.
+//! [`estimate`] reads that curve back. [`domain`] is only the size used to
+//! order work.
 
 mod curve;
 mod domain;
 mod estimate;
-mod formula;
 mod plan;
+mod sample;
 
-pub use curve::{local_curve_payload, refit_curves, selector_inputs};
-pub use domain::{domain_max, grid_amounts, GRID};
+pub use curve::{local_curve_payload, refit_curves};
+pub use domain::domain_max;
 pub use estimate::estimate;
 pub use plan::direction_knots;
 
-pub(crate) use curve::curve_payload;
 pub(crate) use plan::{has_trade_size, trade_capacity};
 
 #[cfg(test)]

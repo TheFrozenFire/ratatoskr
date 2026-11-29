@@ -3,24 +3,10 @@
 //! Constant product stops at the input that buys 99% of the output reserve.
 //! A concentrated book stops at the last ladder step. Balancer and Curve search
 //! toward 99% of the output balance. Metric searches until the quote is exhausted.
-//! The grid is fractions of that input.
+//! Work priority uses this size. The stored curve does not.
 
 use alloy_primitives::{Address, U256};
 use chain::detail::{product_fee_pips, PoolDetail, Quote};
-
-/// Fractions of the priced input, as a label and `num/den`.
-pub const GRID: &[(&str, u32, u32)] = &[
-    ("0.0001", 1, 10_000),
-    ("0.001", 1, 1_000),
-    ("0.01", 1, 100),
-    ("0.05", 1, 20),
-    ("0.1", 1, 10),
-    ("0.25", 1, 4),
-    ("0.5", 1, 2),
-    ("0.8", 4, 5),
-    ("0.95", 19, 20),
-    ("1", 1, 1),
-];
 
 pub fn domain_max(
     detail: &PoolDetail,
@@ -214,25 +200,4 @@ pub(super) fn bisect_local(
         }
     }
     best
-}
-
-pub fn grid_amounts(max_in: U256) -> Vec<(&'static str, U256)> {
-    let mut out: Vec<(&'static str, U256)> = Vec::new();
-    for &(fraction, num, den) in GRID {
-        let amount = match max_in.checked_mul(U256::from(num)) {
-            Some(value) => value / U256::from(den),
-            None => max_in,
-        };
-        if amount.is_zero() {
-            continue;
-        }
-        if let Some(last) = out.last_mut() {
-            if last.1 == amount {
-                last.0 = fraction;
-                continue;
-            }
-        }
-        out.push((fraction, amount));
-    }
-    out
 }

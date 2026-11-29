@@ -4,7 +4,6 @@ use crate::state::{CurveRecord, CURVE_VERSION};
 use alloy_primitives::{Address, B256, U256};
 use chain::detail::Quote;
 use num_bigint::{BigInt, Sign};
-use num_traits::Zero;
 
 pub fn estimate(
     curve: &CurveRecord,
@@ -28,23 +27,23 @@ pub fn estimate(
 
 fn estimate_payload(
     payload: &[u8],
-    _kind: u8,
-    _id: B256,
+    kind: u8,
+    id: B256,
     token_in: Address,
     token_out: Address,
     amount_in: U256,
 ) -> Result<Quote, String> {
-    let fit = fitter::decode_fit(payload)?;
-    if fit.reason != 0 {
-        return Err("not canonical".into());
-    }
-    let Some(direction) = fit
-        .directions
-        .iter()
-        .find(|item| item.token_in == token_in && item.token_out == token_out)
-    else {
-        return Err("no quote".into());
+    let curve = CurveRecord {
+        kind,
+        id,
+        generation: 0,
+        version: CURVE_VERSION,
+        payload: payload.to_vec(),
     };
+    let knots = super::plan::stored_knots(&curve, token_in, token_out);
+    if knots.len() < 2 {
+        return Err("no quote".into());
+    }
     if amount_in.is_zero() {
         return Ok(Quote {
             amount_in,
@@ -54,24 +53,14 @@ fn estimate_payload(
         });
     }
     let input = bigint_from_u256(amount_in);
-    let output =
-        fitter::eval_formula(&direction.formula, &input).ok_or_else(|| "no quote".to_string())?;
+    let output = super::plan::output_at(&knots, &input);
+    let last = knots.last().expect("at least two knots");
     Ok(Quote {
         amount_in,
         amount_out: u256_from_bigint(&output)?,
-        fee_paid: u256_from_bigint(&fee_paid_of(&direction.formula, &input))?,
-        exhausted: false,
+        fee_paid: U256::ZERO,
+        exhausted: input > last.0,
     })
-}
-
-/// The fee a product quote withholds from the input.
-fn fee_paid_of(formula: &fitter::Formula, amount: &BigInt) -> BigInt {
-    match formula {
-        fitter::Formula::Product { fee, denom, .. } if !denom.is_zero() && fee <= denom => {
-            amount - (amount * (denom - fee)) / denom
-        }
-        _ => BigInt::from(0),
-    }
 }
 
 fn bigint_from_u256(value: U256) -> BigInt {
@@ -79,10 +68,6 @@ fn bigint_from_u256(value: U256) -> BigInt {
         Ok(small) => BigInt::from(small),
         Err(_) => BigInt::from_bytes_le(Sign::Plus, &value.to_le_bytes::<32>()),
     }
-}
-
-pub(super) fn accept_output(value: &BigInt) -> Result<(), String> {
-    u256_from_bigint(value).map(|_| ())
 }
 
 fn u256_from_bigint(value: &BigInt) -> Result<U256, String> {

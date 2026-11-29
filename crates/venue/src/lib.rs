@@ -28,10 +28,7 @@ pub use catalog::{
 pub use chain::detail::{load_details, DetailQuery, PoolDetail, Quote};
 pub use chain::{custodial_wrap, default_call_rpcs, root_address, Rpc, RpcLog};
 pub use conduit::{drain_conduits, trim_listed, ConduitFail, ConduitJob};
-pub use fit::{
-    direction_knots, domain_max, estimate, grid_amounts, local_curve_payload, refit_curves,
-    selector_inputs, GRID,
-};
+pub use fit::{direction_knots, domain_max, estimate, local_curve_payload, refit_curves};
 pub use history::BloomScan;
 pub use hooks::install_catalog_hooks;
 pub use logs::Walk;

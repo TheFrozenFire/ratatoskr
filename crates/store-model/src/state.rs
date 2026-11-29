@@ -6,9 +6,10 @@ use alloy_primitives::{B256, U256};
 use std::collections::BTreeMap;
 
 /// Fit-document generation stored on a curve. A bump rebuilds every curve.
-/// Payload schema. A version 3 curve is chosen from local quotes of the
-/// ingested snapshot. Older rows were fit to quoter samples or left empty.
-pub const CURVE_VERSION: u32 = 3;
+/// Payload schema. A version 4 curve is the pool's own quotes at the kept
+/// inputs. A quote between those inputs is the straight chord. Older rows
+/// were a chosen formula.
+pub const CURVE_VERSION: u32 = 4;
 pub const TICK_PAGE: u32 = 512;
 pub const STAGE_IMMUTABLE: u8 = 1;
 pub const STAGE_MUTABLE: u8 = 2;
