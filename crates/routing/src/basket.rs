@@ -14,6 +14,11 @@ pub fn supported(holding: &BigInt, weight: &BigInt, count: &BigInt) -> bool {
     count * weight <= *holding
 }
 
+/// `count * weight < holding`.
+pub fn strict_holding(holding: &BigInt, weight: &BigInt, count: &BigInt) -> bool {
+    count * weight < *holding
+}
+
 /// Floor quotient `holding / weight`. The weight is positive.
 pub fn last_count(holding: &BigInt, weight: &BigInt) -> Option<BigInt> {
     floor_div(holding, weight)
@@ -222,6 +227,55 @@ mod tests {
                     if supported(&z(holding), &z(weight), &z(count)) {
                         assert!(holding >= 0);
                     }
+                }
+            }
+        }
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = ["slack_leg", "binding_leg"],
+        relation = "cleared",
+    )]
+    #[test]
+    fn a_count_below_the_last_holds_strictly_and_the_shorter_leg_binds() {
+        for holding in 0..=8 {
+            for weight in 1..=4 {
+                let last = last_count(&z(holding), &z(weight)).expect("weight");
+                for count in 0..8 {
+                    if z(count) < last {
+                        assert!(strict_holding(&z(holding), &z(weight), &z(count)));
+                    }
+                }
+            }
+        }
+        let short = last_count(&z(5), &z(2)).expect("short");
+        let long = last_count(&z(10), &z(2)).expect("long");
+        assert!(short < long);
+        assert!(!supported(&z(5), &z(2), &(&short + 1)));
+        assert!(strict_holding(&z(10), &z(2), &short));
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/route/Leontief.v",
+        theory = ["le_every_cap", "past_the_min_breaks_a_cap"],
+        relation = "cleared",
+    )]
+    #[test]
+    fn the_basket_count_fits_every_leg_and_the_next_count_breaks_one() {
+        let legs = [(z(10), z(3)), (z(9), z(4)), (z(8), z(2))];
+        let count = basket_count(&legs).expect("legs");
+        for (holding, weight) in &legs {
+            assert!(supported(holding, weight, &count));
+        }
+        let next = &count + 1;
+        assert!(legs
+            .iter()
+            .any(|(holding, weight)| !supported(holding, weight, &next)));
+        for smaller in 0..8 {
+            if z(smaller) <= count {
+                for (holding, weight) in &legs {
+                    assert!(supported(holding, weight, &z(smaller)));
                 }
             }
         }

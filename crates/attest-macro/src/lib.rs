@@ -47,11 +47,11 @@ impl Parse for ProofAttr {
             return Err(syn::Error::new(path.span(), "`theory` is empty"));
         }
         match relation.value().as_str() {
-            "cleared" | "floor" => {}
+            "cleared" | "floor" | "ceil" => {}
             _ => {
                 return Err(syn::Error::new(
                     relation.span(),
-                    "`relation` is `cleared` or `floor`",
+                    "`relation` is `cleared`, `floor`, or `ceil`",
                 ));
             }
         }
@@ -91,9 +91,9 @@ fn is_defi_proofs(attr: &syn::Attribute) -> bool {
 /// )]
 /// ```
 ///
-/// `relation` is `cleared` for the proved statement, or `floor` for the
-/// integer floor of that statement. A second attribute on the same
-/// function adds another record.
+/// `relation` is `cleared` for the proved statement, `floor` for the
+/// integer floor of that statement, or `ceil` for the integer ceiling.
+/// A second attribute on the same function adds another record.
 #[proc_macro_attribute]
 pub fn defi_proofs(attr: TokenStream, item: TokenStream) -> TokenStream {
     let current = parse_macro_input!(attr as ProofAttr);

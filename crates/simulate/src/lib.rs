@@ -163,6 +163,9 @@ pub fn cumulative(value_out: &Ratio, gas: &Ratio) -> Ratio {
 }
 
 /// Share of input value the output does not return: `1 - retained`.
+///
+/// This is not the constant-product ceiling `k * dx / (x + k * dx)` in
+/// `defi-proofs` `rocq/route/Impact.v`.
 #[must_use]
 pub fn impact(retained: &Ratio) -> Ratio {
     Ratio::new(BigInt::from(1), BigInt::from(1)).sub(retained)

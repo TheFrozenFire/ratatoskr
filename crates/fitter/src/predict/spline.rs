@@ -178,6 +178,8 @@ pub(crate) fn chord_in(knots: &[(BigInt, BigInt)]) -> Option<Predict> {
     }))
 }
 
+/// Hermite spline through the knots. This is not `cubic_inv` in
+/// `defi-proofs` `rocq/curve/CubicStable.v`.
 pub(crate) fn cubic_quote(knots: &[(BigInt, BigInt)]) -> Option<Predict> {
     let pairs = knot_pairs(knots);
     if pairs.len() < 2 {

@@ -14,6 +14,29 @@ use num_traits::{One, Zero};
 use crate::solve::{self, ChordRoom};
 use crate::{Edge, Flow, Plan, Problem, Route, Token};
 
+/// One bisection step. A feasible midpoint becomes the low side.
+fn shrink_bracket(lo: &BigInt, hi: &BigInt, mid_fits: bool) -> (BigInt, BigInt) {
+    let mid = (lo + hi) / 2;
+    if mid_fits {
+        (mid, hi.clone())
+    } else {
+        (lo.clone(), mid)
+    }
+}
+
+/// Last integer in `[lo, hi)` that `fits` accepts. The start is kept when none do.
+fn search_bracket(lo: &BigInt, hi: &BigInt, mut fits: impl FnMut(&BigInt) -> bool) -> BigInt {
+    let mut lo = lo.clone();
+    let mut hi = hi.clone();
+    while &lo + 1 < hi {
+        let mid = (&lo + &hi) / 2;
+        let next = shrink_bracket(&lo, &hi, fits(&mid));
+        lo = next.0;
+        hi = next.1;
+    }
+    lo
+}
+
 pub(crate) fn fund(problem: &Problem, cap: Option<&BigInt>) -> Plan {
     let ceiling = match cap {
         Some(cap) => cap.clone(),
@@ -244,24 +267,20 @@ impl State {
     /// Largest sink this route can pay while every take stays on its open chord.
     fn piece(&self, problem: &Problem, route: usize) -> Option<Quote> {
         let one = BigInt::one();
-        let mut best = self.price(problem, &[(route, one.clone())], true)?;
+        self.price(problem, &[(route, one.clone())], true)?;
         let mut proven = one;
         let mut fail: BigInt = &proven * 2;
-        while let Some(quote) = self.price(problem, &[(route, fail.clone())], true) {
-            best = quote;
+        while self
+            .price(problem, &[(route, fail.clone())], true)
+            .is_some()
+        {
             proven = fail.clone();
             fail = &proven * 2;
         }
-        while &proven + 1 < fail {
-            let mid: BigInt = (&proven + &fail) / 2;
-            if let Some(quote) = self.price(problem, &[(route, mid.clone())], true) {
-                best = quote;
-                proven = mid;
-            } else {
-                fail = mid;
-            }
-        }
-        Some(best)
+        let proven = search_bracket(&proven, &fail, |mid| {
+            self.price(problem, &[(route, mid.clone())], true).is_some()
+        });
+        self.price(problem, &[(route, proven)], true)
     }
 
     fn route_budget(&self, problem: &Problem, route: usize) -> BigInt {
@@ -281,20 +300,15 @@ impl State {
         pace: &BigInt,
         hi: &BigInt,
     ) -> Option<Quote> {
-        let mut lo = BigInt::zero();
-        let mut right = hi + 1;
-        let mut best = None;
-        while &lo + 1 < right {
-            let mid: BigInt = (&lo + &right) / 2;
-            let demands = self.demands_at(problem, choices, pace, &mid);
-            if let Some(quote) = self.price(problem, &demands, true) {
-                lo = mid;
-                best = Some(quote);
-            } else {
-                right = mid;
-            }
+        let lo = search_bracket(&BigInt::zero(), &(hi + 1), |mid| {
+            let demands = self.demands_at(problem, choices, pace, mid);
+            self.price(problem, &demands, true).is_some()
+        });
+        if lo.is_zero() {
+            return None;
         }
-        best
+        let demands = self.demands_at(problem, choices, pace, &lo);
+        self.price(problem, &demands, true)
     }
 
     fn demands_at(
@@ -328,29 +342,29 @@ impl State {
         if width <= BigInt::one() {
             return None;
         }
-        let mut lo = BigInt::zero();
-        let mut right = width.clone();
-        let mut best = None;
-        while &lo + 1 < right {
-            let mid: BigInt = (&lo + &right) / 2;
+        let lo = search_bracket(&BigInt::zero(), &width, |mid| {
             let demands: Vec<(usize, BigInt)> = choices
                 .iter()
                 .map(|choice| {
-                    let need: BigInt = &choice.need * &mid / &width;
+                    let need: BigInt = &choice.need * mid / &width;
                     (choice.route, need)
                 })
                 .filter(|(_, need)| !need.is_zero())
                 .collect();
-            if demands.len() == choices.len() {
-                if let Some(quote) = self.price(problem, &demands, true) {
-                    lo = mid;
-                    best = Some(quote);
-                    continue;
-                }
-            }
-            right = mid;
+            demands.len() == choices.len() && self.price(problem, &demands, true).is_some()
+        });
+        if lo.is_zero() {
+            return None;
         }
-        best
+        let demands: Vec<(usize, BigInt)> = choices
+            .iter()
+            .map(|choice| {
+                let need: BigInt = &choice.need * &lo / &width;
+                (choice.route, need)
+            })
+            .filter(|(_, need)| !need.is_zero())
+            .collect();
+        self.price(problem, &demands, true)
     }
 
     fn max_need(&self, problem: &Problem, route: usize, need: &BigInt) -> Option<Quote> {
@@ -360,19 +374,13 @@ impl State {
         if let Some(quote) = self.price(problem, &[(route, need.clone())], true) {
             return Some(quote);
         }
-        let mut lo = BigInt::zero();
-        let mut right = need.clone();
-        let mut best = None;
-        while &lo + 1 < right {
-            let mid: BigInt = (&lo + &right) / 2;
-            if let Some(quote) = self.price(problem, &[(route, mid.clone())], true) {
-                lo = mid;
-                best = Some(quote);
-            } else {
-                right = mid;
-            }
+        let lo = search_bracket(&BigInt::zero(), need, |mid| {
+            self.price(problem, &[(route, mid.clone())], true).is_some()
+        });
+        if lo.is_zero() {
+            return None;
         }
-        best
+        self.price(problem, &[(route, lo)], true)
     }
 
     fn price(
@@ -701,4 +709,125 @@ fn token_in(edge: &Edge) -> Option<Token> {
 
 fn token_out(edge: &Edge) -> Option<Token> {
     edge.token_out()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use action::Action;
+
+    use super::*;
+    use crate::{Chord, Curve, Edge, Input, Output, Token};
+
+    fn z(value: i64) -> BigInt {
+        BigInt::from(value)
+    }
+
+    fn token(byte: u8) -> Token {
+        Token([byte; 20])
+    }
+
+    fn swap(token_in: Token, token_out: Token, pool: u8) -> Action {
+        let contract = action::Address::new([pool; 20]).expect("contract");
+        Action::Swap(
+            action::Swap::new(
+                contract,
+                contract.pool_id(),
+                token_in,
+                token_out,
+                action::Invariant::Product,
+            )
+            .expect("swap"),
+        )
+    }
+
+    /// Width 80 pays 40, and the budget pays for 20 of that output.
+    fn half_slope(budget: i64) -> Problem {
+        let action = swap(token(1), token(2), 1);
+        Problem {
+            inputs: vec![Input {
+                token: token(1),
+                amount: z(budget),
+            }],
+            outputs: vec![Output {
+                token: token(2),
+                weight: z(1),
+            }],
+            edges: vec![Edge {
+                action: action.clone(),
+                curve: Curve::Chords(vec![Chord {
+                    width: z(80),
+                    output: z(40),
+                    action,
+                }]),
+            }],
+            routes: vec![Route { edges: vec![0] }],
+            hubs: Vec::new(),
+            gas: BTreeMap::new(),
+            gas_ceiling: None,
+        }
+    }
+
+    fn sink_fits(state: &State, problem: &Problem, amount: &BigInt) -> bool {
+        state.price(problem, &[(0, amount.clone())], true).is_some()
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/search/Bisect.v",
+        theory = ["bisection_terminal", "bisection_shrinks_the_bracket"],
+        relation = "cleared",
+    )]
+    #[test]
+    fn the_bracket_keeps_the_feasible_side_and_stops_on_the_last_fit() {
+        let (low, high) = shrink_bracket(&z(0), &z(8), true);
+        assert_eq!((low, high), (z(4), z(8)));
+        let (low, high) = shrink_bracket(&z(0), &z(8), false);
+        assert_eq!((&low, &high), (&z(0), &z(4)));
+        assert!(high - low < z(8));
+
+        let budget = z(40);
+        let found = search_bracket(&z(0), &z(41), |count| count * 2 <= budget);
+        assert_eq!(found, z(20));
+        assert!(found.clone() * 2 <= budget);
+        assert!((&found + 1) * 2 > budget);
+        for count in 0..=40 {
+            if z(count) * 2 <= budget {
+                assert!(z(count) <= found);
+            }
+        }
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/search/Bisect.v",
+        theory = ["bisection_terminal", "bisection_shrinks_the_bracket"],
+        relation = "cleared",
+    )]
+    #[test]
+    fn piece_largest_and_max_need_stop_where_the_next_sink_fails() {
+        let problem = half_slope(40);
+        let state = State::open(&problem);
+        let piece = state.piece(&problem, 0).expect("piece");
+        let piece_sink = piece.sink_out.get(&0).expect("sink").clone();
+        assert!(sink_fits(&state, &problem, &piece_sink));
+        assert!(!sink_fits(&state, &problem, &(&piece_sink + 1)));
+
+        let choices = vec![Choice {
+            output: 0,
+            route: 0,
+            need: z(1),
+        }];
+        let largest = state
+            .largest(&problem, &choices, &z(0), &z(30))
+            .expect("largest");
+        let largest_sink = largest.sink_out.get(&0).expect("sink").clone();
+        assert_eq!(largest_sink, z(20));
+        assert!(sink_fits(&state, &problem, &largest_sink));
+        assert!(!sink_fits(&state, &problem, &(&largest_sink + 1)));
+
+        let capped = state.max_need(&problem, 0, &z(40)).expect("max need");
+        let capped_sink = capped.sink_out.get(&0).expect("sink").clone();
+        assert_eq!(capped_sink, piece_sink);
+        assert!(!sink_fits(&state, &problem, &(&capped_sink + 1)));
+    }
 }

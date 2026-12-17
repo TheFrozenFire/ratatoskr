@@ -211,8 +211,57 @@ fn one_budget_stops_at_the_last_count_that_fits() {
 
 #[attest::defi_proofs(
     path = "rocq/search/Bisect.v",
+    theory = "threshold_unique",
+    relation = "cleared"
+)]
+#[test]
+fn one_width_of_budget_does_not_change_the_funded_count() {
+    let funded_at = |budget: i64| {
+        let problem = problem(
+            &[(1, budget)],
+            &[(2, 1)],
+            vec![conduit(1, 2, vec![segment(80, 40, 1)])],
+            vec![vec![0]],
+        );
+        optimize(&problem).expect("curve").count
+    };
+    assert_eq!(funded_at(40), z(20));
+    assert_eq!(funded_at(41), funded_at(40));
+    assert_eq!(funded_at(39), z(19));
+    assert_eq!(funded_at(42), z(21));
+}
+
+#[attest::defi_proofs(
+    path = "rocq/search/Bisect.v",
+    theory = "basket_backward_monotone",
+    relation = "cleared"
+)]
+#[test]
+fn a_larger_funded_count_spends_at_least_as_much() {
+    let funded_at = |budget: i64| {
+        let problem = problem(
+            &[(1, budget)],
+            &[(2, 1)],
+            vec![conduit(1, 2, vec![segment(80, 40, 1)])],
+            vec![vec![0]],
+        );
+        optimize(&problem).expect("curve")
+    };
+    let small = funded_at(20);
+    let large = funded_at(40);
+    assert!(small.count <= large.count);
+    assert!(spent(&small, 1) <= spent(&large, 1));
+}
+
+#[attest::defi_proofs(
+    path = "rocq/search/Bisect.v",
     theory = "joint_threshold_is_min",
     relation = "cleared"
+)]
+#[attest::defi_proofs(
+    path = "rocq/route/Leontief.v",
+    theory = ["le_every_cap", "past_the_min_breaks_a_cap"],
+    relation = "cleared",
 )]
 #[test]
 fn two_budgets_bind_at_the_smaller_count() {
@@ -232,6 +281,15 @@ fn two_budgets_bind_at_the_smaller_count() {
     assert_eq!(spent(&plan, 2), z(10));
     assert_eq!(received(&plan, 3), z(10));
     assert_eq!(received(&plan, 4), z(10));
+    let legs = [(received(&plan, 3), z(1)), (received(&plan, 4), z(1))];
+    assert_eq!(
+        routing::basket::basket_count(&legs),
+        Some(plan.count.clone())
+    );
+    let next = &plan.count + 1;
+    assert!(legs
+        .iter()
+        .any(|(holding, weight)| !routing::basket::supported(holding, weight, &next)));
 }
 
 #[test]
@@ -657,6 +715,11 @@ fn identical_curves_split_a_shared_budget() {
     assert!(received(&plan, 3) >= z(20));
 }
 
+#[attest::defi_proofs(
+    path = "rocq/route/Ledger.v",
+    theory = "trading_set_combines",
+    relation = "cleared"
+)]
 #[test]
 fn a_shared_conduit_is_one_tender_and_both_outputs_are_funded() {
     let shared = vec![segment(4, 8, 1), segment(6, 2, 1)];
@@ -2254,9 +2317,19 @@ fn list_defi_proofs_attestations() {
     assert_eq!(
         text,
         "\
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"a_shared_conduit_is_one_tender_and_both_outputs_are_funded\",\"theory\":\"trading_set_combines\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"two_budgets_bind_at_the_smaller_count\",\"theory\":\"le_every_cap\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"two_budgets_bind_at_the_smaller_count\",\"theory\":\"past_the_min_breaks_a_cap\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"a_larger_funded_count_spends_at_least_as_much\",\"theory\":\"basket_backward_monotone\"}
+{\"module\":\"optimizer::fund::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"piece_largest_and_max_need_stop_where_the_next_sink_fails\",\"theory\":\"bisection_shrinks_the_bracket\"}
+{\"module\":\"optimizer::fund::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"the_bracket_keeps_the_feasible_side_and_stops_on_the_last_fit\",\"theory\":\"bisection_shrinks_the_bracket\"}
+{\"module\":\"optimizer::fund::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"piece_largest_and_max_need_stop_where_the_next_sink_fails\",\"theory\":\"bisection_terminal\"}
+{\"module\":\"optimizer::fund::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"the_bracket_keeps_the_feasible_side_and_stops_on_the_last_fit\",\"theory\":\"bisection_terminal\"}
 {\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"two_budgets_bind_at_the_smaller_count\",\"theory\":\"joint_threshold_is_min\"}
 {\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"one_budget_stops_at_the_last_count_that_fits\",\"theory\":\"threshold_exists\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"one_width_of_budget_does_not_change_the_funded_count\",\"theory\":\"threshold_unique\"}
 {\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Ranking.v\",\"relation\":\"cleared\",\"test\":\"dropping_the_steeper_route_lowers_the_small_basket\",\"theory\":\"dropping_a_better_candidate_loses\"}
 "
+
     );
 }

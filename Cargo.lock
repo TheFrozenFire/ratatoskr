@@ -2134,7 +2134,9 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
+ "routing",
  "serde_json",
+ "simulate",
 ]
 
 [[package]]

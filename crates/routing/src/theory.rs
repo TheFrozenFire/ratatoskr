@@ -235,6 +235,75 @@ fn a_small_trade_and_a_two_hop_path_can_beat_the_deeper_direct_pool() {
     ));
 }
 
+#[attest::defi_proofs(
+    path = "rocq/route/Split.v",
+    theory = ["cp_split_ratio_monotone", "cp_split_ratio_strict"],
+    relation = "cleared",
+)]
+#[test]
+fn moving_the_budget_toward_one_leg_raises_that_leg_against_the_other() {
+    let budget = 8_i64;
+    for s in 0..=budget {
+        for t in s..=budget {
+            let left = product_num(&z(4), &z(1), &z(s))
+                * product_den(&z(5), &z(1), &z(t))
+                * product_num(&z(6), &z(1), &z(budget - t))
+                * product_den(&z(7), &z(1), &z(budget - s));
+            let right = product_num(&z(4), &z(1), &z(t))
+                * product_den(&z(5), &z(1), &z(s))
+                * product_num(&z(6), &z(1), &z(budget - s))
+                * product_den(&z(7), &z(1), &z(budget - t));
+            assert!(left <= right);
+            if s < t {
+                assert!(left < right);
+            }
+        }
+    }
+}
+
+#[attest::defi_proofs(
+    path = "rocq/route/Leontief.v",
+    theory = ["leontief_below_balance", "leontief_above_balance"],
+    relation = "cleared",
+)]
+#[test]
+fn a_mint_that_fits_the_short_leg_still_fits_the_balance_split() {
+    let reserve = z(10);
+    let multiplier = z(1);
+    let small = z(2);
+    let balance = z(5);
+    let budget = z(10);
+    let above = z(7);
+    let small_num = product_num(&reserve, &multiplier, &small);
+    let small_den = product_den(&reserve, &multiplier, &small);
+    let balance_num = product_num(&reserve, &multiplier, &balance);
+    let balance_den = product_den(&reserve, &multiplier, &balance);
+    let mint = crate::basket::last_count(&small_num, &small_den).expect("count");
+    assert!(crate::basket::supported(&small_num, &small_den, &mint));
+    assert!(crate::basket::supported(&balance_num, &balance_den, &mint));
+
+    let other_at_balance = product_num(&reserve, &multiplier, &(&budget - &balance));
+    let other_den_at_balance = product_den(&reserve, &multiplier, &(&budget - &balance));
+    assert_eq!(
+        &balance_num * &other_den_at_balance,
+        &other_at_balance * &balance_den
+    );
+    let short_of_other = &budget - &above;
+    let other_num = product_num(&reserve, &multiplier, &short_of_other);
+    let other_den = product_den(&reserve, &multiplier, &short_of_other);
+    let above_mint = crate::basket::last_count(&other_num, &other_den).expect("count");
+    assert!(crate::basket::supported(
+        &other_num,
+        &other_den,
+        &above_mint
+    ));
+    assert!(crate::basket::supported(
+        &balance_num,
+        &balance_den,
+        &above_mint
+    ));
+}
+
 #[test]
 fn list_defi_proofs_attestations() {
     let mut buf = Vec::new();
@@ -251,6 +320,7 @@ fn list_defi_proofs_attestations() {
 {\"module\":\"routing::tests\",\"path\":\"rocq/fit/Piecewise.v\",\"relation\":\"floor\",\"test\":\"backward_is_the_least_input_that_meets_the_target\",\"theory\":\"inverse_on_piece\"}
 {\"module\":\"routing::tests\",\"path\":\"rocq/fit/Piecewise.v\",\"relation\":\"floor\",\"test\":\"backward_is_the_least_input_that_meets_the_target\",\"theory\":\"inverse_unique_on_piece\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"raising_a_holding_does_not_lower_the_count\",\"theory\":\"basket_count_monotone\"}
+{\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_count_below_the_last_holds_strictly_and_the_shorter_leg_binds\",\"theory\":\"binding_leg\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"two_outputs_support_the_minimum_of_their_last_counts\",\"theory\":\"count_is_min\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"floor\",\"test\":\"the_last_count_is_the_floor_quotient\",\"theory\":\"div_negative_iff_holding\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"the_open_count_wins_only_when_it_stays_larger_after_its_cost\",\"theory\":\"fixed_cost_comparison\"}
@@ -260,6 +330,7 @@ fn list_defi_proofs_attestations() {
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_negative_holding_supports_no_nonnegative_count\",\"theory\":\"negative_holding_supports_no_nonnegative\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_supported_nonnegative_count_has_a_nonnegative_holding\",\"theory\":\"nonnegative_count_needs_holding\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_count_past_the_last_fails_and_a_slack_leg_still_has_room\",\"theory\":\"past_last_fails\"}
+{\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_count_below_the_last_holds_strictly_and_the_shorter_leg_binds\",\"theory\":\"slack_leg\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"raising_a_holding_does_not_lower_the_count\",\"theory\":\"support_monotone\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"an_even_split_of_two_identical_legs_supports_a_higher_count\",\"theory\":\"uneven_split_lowers_the_count\"}
 {\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Basket.v\",\"relation\":\"cleared\",\"test\":\"a_negative_holding_supports_no_nonnegative_count\",\"theory\":\"zero_count_supported\"}
@@ -276,6 +347,10 @@ fn list_defi_proofs_attestations() {
 {\"module\":\"routing::hub::tests\",\"path\":\"rocq/route/Hub.v\",\"relation\":\"cleared\",\"test\":\"two_hub_increase_factors\",\"theory\":\"two_hub_monotone\"}
 {\"module\":\"routing::hub::tests\",\"path\":\"rocq/route/Hub.v\",\"relation\":\"cleared\",\"test\":\"two_hub_increase_factors\",\"theory\":\"two_hub_strict_monotone\"}
 {\"module\":\"routing::hub::tests\",\"path\":\"rocq/route/Hub.v\",\"relation\":\"cleared\",\"test\":\"two_hub_zero_input_quotes_zero\",\"theory\":\"two_hub_zero\"}
+{\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"the_basket_count_fits_every_leg_and_the_next_count_breaks_one\",\"theory\":\"le_every_cap\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"a_mint_that_fits_the_short_leg_still_fits_the_balance_split\",\"theory\":\"leontief_above_balance\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"a_mint_that_fits_the_short_leg_still_fits_the_balance_split\",\"theory\":\"leontief_below_balance\"}
+{\"module\":\"routing::basket::tests\",\"path\":\"rocq/route/Leontief.v\",\"relation\":\"cleared\",\"test\":\"the_basket_count_fits_every_leg_and_the_next_count_breaks_one\",\"theory\":\"past_the_min_breaks_a_cap\"}
 {\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_den_pos\"}
 {\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_monotone\"}
 {\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_strict_monotone\"}
@@ -296,8 +371,11 @@ fn list_defi_proofs_attestations() {
 {\"module\":\"routing::latency::tests\",\"path\":\"rocq/route/Routing.v\",\"relation\":\"cleared\",\"test\":\"the_minimum_equalizes_marginals_and_the_corners_cost_more\",\"theory\":\"pigou_ratio\"}
 {\"module\":\"routing::latency::tests\",\"path\":\"rocq/route/Routing.v\",\"relation\":\"cleared\",\"test\":\"the_minimum_equalizes_marginals_and_the_corners_cost_more\",\"theory\":\"pigou_split_latencies_differ\"}
 {\"module\":\"routing::latency::tests\",\"path\":\"rocq/route/Routing.v\",\"relation\":\"cleared\",\"test\":\"the_minimum_equalizes_marginals_and_the_corners_cost_more\",\"theory\":\"pigou_unique_minimum\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/Split.v\",\"relation\":\"cleared\",\"test\":\"moving_the_budget_toward_one_leg_raises_that_leg_against_the_other\",\"theory\":\"cp_split_ratio_monotone\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/Split.v\",\"relation\":\"cleared\",\"test\":\"moving_the_budget_toward_one_leg_raises_that_leg_against_the_other\",\"theory\":\"cp_split_ratio_strict\"}
 {\"module\":\"routing::theory\",\"path\":\"rocq/search/Ranking.v\",\"relation\":\"cleared\",\"test\":\"a_small_trade_and_a_two_hop_path_can_beat_the_deeper_direct_pool\",\"theory\":\"capacity_efficiency_diverge\"}
 {\"module\":\"routing::theory\",\"path\":\"rocq/search/Ranking.v\",\"relation\":\"cleared\",\"test\":\"a_small_trade_and_a_two_hop_path_can_beat_the_deeper_direct_pool\",\"theory\":\"multileg_beats_direct\"}
 "
+
     );
 }

@@ -1,5 +1,6 @@
 //! Stableswap invariant quotes.
 
+use super::product::product_out;
 use super::share::*;
 use alloy_primitives::{Uint, U256};
 use num_bigint::{BigInt, Sign};
@@ -13,10 +14,30 @@ enum Fitted<T> {
 }
 
 pub(crate) fn stable_d(xp: &[BigInt], amp: &BigInt) -> Option<BigInt> {
+    if amp.is_zero() {
+        return product_invariant(xp);
+    }
     match stable_d_fitted(xp, amp) {
         Fitted::Ready(value) => value,
         Fitted::Spill => stable_d_slow(xp, amp),
     }
+}
+
+/// Two-coin invariant at amplification zero: `D^2 = 4xy` when `xy` is a square.
+fn product_invariant(xp: &[BigInt]) -> Option<BigInt> {
+    if xp.len() != 2 {
+        return None;
+    }
+    let (x, y) = (&xp[0], &xp[1]);
+    if !x.is_positive() || !y.is_positive() {
+        return None;
+    }
+    let product = x * y;
+    let root = product.sqrt();
+    if &root * &root != product {
+        return None;
+    }
+    Some(root * 2)
 }
 
 fn stable_d_slow(xp: &[BigInt], amp: &BigInt) -> Option<BigInt> {
@@ -170,6 +191,9 @@ pub(crate) fn stable_swap_out(
     if i < 0 || j < 0 || i as usize >= xp.len() || j as usize >= xp.len() {
         return None;
     }
+    if amp.is_zero() {
+        return zero_amp_out(xp, i, j, &dx, &fee, &fee_denom, fee_on_input);
+    }
     let d = stable_d(xp, &amp)?;
     let mut paid = dx.clone();
     if fee_on_input && !fee.is_zero() {
@@ -195,6 +219,35 @@ pub(crate) fn stable_swap_out(
             );
         }
         let taken = floor_div(&(&dy * &used), &fee_denom);
+        if taken >= dy {
+            return Some(BigInt::zero());
+        }
+        dy -= taken;
+    }
+    Some(dy)
+}
+
+/// Amplification zero is the fee-free constant-product quote.
+fn zero_amp_out(
+    xp: &[BigInt],
+    i: i64,
+    j: i64,
+    dx: &BigInt,
+    fee: &BigInt,
+    fee_denom: &BigInt,
+    fee_on_input: bool,
+) -> Option<BigInt> {
+    if xp.len() != 2 {
+        return None;
+    }
+    let fee_in = if fee_on_input {
+        fee.clone()
+    } else {
+        BigInt::zero()
+    };
+    let mut dy = product_out(&xp[i as usize], &xp[j as usize], dx, &fee_in, fee_denom)?;
+    if !fee_on_input && !fee.is_zero() {
+        let taken = floor_div(&(&dy * fee), fee_denom);
         if taken >= dy {
             return Some(BigInt::zero());
         }
