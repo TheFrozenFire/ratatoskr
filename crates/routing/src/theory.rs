@@ -36,6 +36,7 @@ fn leg(input: i64, output: i64, multiplier: i64) -> Leg {
     }
 }
 
+/// defi-proofs: `rocq/fit/Merge.v` `greedy_dominates_split`
 #[test]
 fn the_steeper_slope_dominates_every_split() {
     for steep in 0..=4 {
@@ -62,6 +63,7 @@ fn the_steeper_slope_dominates_every_split() {
     }
 }
 
+/// defi-proofs: `rocq/route/MultiHop.v` `hop_zero_input`, `hop_den_pos`, `hop_monotone`
 #[test]
 fn a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero() {
     for x1 in 0..=2 {
