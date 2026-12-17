@@ -11,6 +11,7 @@ num-bigint = "0.4"
 num-traits = "0.2"
 
 [dev-dependencies]
+attest = { path = "../attest" }
 criterion = { version = "0.5", default-features = false }
 
 [[bench]]

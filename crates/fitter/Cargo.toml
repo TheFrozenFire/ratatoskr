@@ -15,6 +15,7 @@ num-traits = "0.2"
 serde_json.workspace = true
 
 [dev-dependencies]
+attest = { path = "../attest" }
 criterion = { version = "0.5", default-features = false }
 
 [[bench]]

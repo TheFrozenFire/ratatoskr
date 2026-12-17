@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/attest",
+    "crates/attest-macro",
     "crates/config",
     "crates/journal",
     "crates/discover",

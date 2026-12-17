@@ -1,0 +1,11 @@
+[package]
+name = "attest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+attest-macro = { path = "../attest-macro" }
+linkme = "0.3"
+serde_json.workspace = true

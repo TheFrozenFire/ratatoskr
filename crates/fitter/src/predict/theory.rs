@@ -26,7 +26,11 @@ fn cleared_floor(reserve_in: i64, reserve_out: i64, multiplier: i64, amount: i64
     &numer / &denom
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `cp_num`/`cp_den` with `k = 1`
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = ["cp_num", "cp_den"],
+    relation = "floor",
+)]
 #[test]
 fn a_fee_free_quote_is_the_floor_of_the_constant_product() {
     for reserve_in in 1..=8 {
@@ -41,7 +45,11 @@ fn a_fee_free_quote_is_the_floor_of_the_constant_product() {
     }
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `cp_zero_input`, `cp_monotone`, `cp_bounded`
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = ["cp_zero_input", "cp_monotone", "cp_bounded"],
+    relation = "floor",
+)]
 #[test]
 fn a_fee_free_quote_is_monotone_bounded_and_zero_at_zero() {
     for reserve_in in 1..=6 {
@@ -58,7 +66,11 @@ fn a_fee_free_quote_is_monotone_bounded_and_zero_at_zero() {
     }
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `cp_strict_monotone` on the integer floor
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = "cp_strict_monotone",
+    relation = "floor"
+)]
 #[test]
 fn a_larger_input_need_not_raise_the_floor_quote() {
     assert_eq!(fee_free(1000, 3, 1), z(0));
@@ -68,7 +80,11 @@ fn a_larger_input_need_not_raise_the_floor_quote() {
     assert!(low < high);
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `fee_num`/`fee_den`
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = ["fee_num", "fee_den"],
+    relation = "floor",
+)]
 #[test]
 fn a_withheld_fee_floors_before_the_constant_product() {
     let reserve_in = z(1000);
@@ -93,7 +109,11 @@ fn a_withheld_fee_floors_before_the_constant_product() {
     assert_eq!(stored, &numer / &denom);
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `cp_subadditive`
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = "cp_subadditive",
+    relation = "cleared"
+)]
 #[test]
 fn the_cleared_split_stays_under_the_separate_quotes() {
     for reserve_in in 0..=4 {
@@ -118,7 +138,11 @@ fn the_cleared_split_stays_under_the_separate_quotes() {
     }
 }
 
-/// defi-proofs: `rocq/curve/ConstantProduct.v` `cp_subadditive` on the integer floor
+#[attest::defi_proofs(
+    path = "rocq/curve/ConstantProduct.v",
+    theory = "cp_subadditive",
+    relation = "floor"
+)]
 #[test]
 fn the_floor_quote_can_break_the_split_bound() {
     let together = fee_free(5, 5, 2);
@@ -126,4 +150,27 @@ fn the_floor_quote_can_break_the_split_bound() {
     assert_eq!(together, z(1));
     assert_eq!(split, z(0));
     assert!(together > split);
+}
+
+#[test]
+fn list_defi_proofs_attestations() {
+    let mut buf = Vec::new();
+    attest::write_attestations(&mut buf).expect("attestations");
+    let text = String::from_utf8(buf).expect("utf8");
+    attest::emit();
+    assert_eq!(
+        text,
+        "\
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_fee_free_quote_is_monotone_bounded_and_zero_at_zero\",\"theory\":\"cp_bounded\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_fee_free_quote_is_the_floor_of_the_constant_product\",\"theory\":\"cp_den\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_fee_free_quote_is_monotone_bounded_and_zero_at_zero\",\"theory\":\"cp_monotone\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_fee_free_quote_is_the_floor_of_the_constant_product\",\"theory\":\"cp_num\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_larger_input_need_not_raise_the_floor_quote\",\"theory\":\"cp_strict_monotone\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"the_cleared_split_stays_under_the_separate_quotes\",\"theory\":\"cp_subadditive\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"the_floor_quote_can_break_the_split_bound\",\"theory\":\"cp_subadditive\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_fee_free_quote_is_monotone_bounded_and_zero_at_zero\",\"theory\":\"cp_zero_input\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_withheld_fee_floors_before_the_constant_product\",\"theory\":\"fee_den\"}
+{\"module\":\"fitter::predict::theory\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"floor\",\"test\":\"a_withheld_fee_floors_before_the_constant_product\",\"theory\":\"fee_num\"}
+"
+    );
 }

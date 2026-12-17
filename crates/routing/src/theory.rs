@@ -36,7 +36,11 @@ fn leg(input: i64, output: i64, multiplier: i64) -> Leg {
     }
 }
 
-/// defi-proofs: `rocq/fit/Merge.v` `greedy_dominates_split`
+#[attest::defi_proofs(
+    path = "rocq/fit/Merge.v",
+    theory = "greedy_dominates_split",
+    relation = "cleared"
+)]
 #[test]
 fn the_steeper_slope_dominates_every_split() {
     for steep in 0..=4 {
@@ -63,7 +67,11 @@ fn the_steeper_slope_dominates_every_split() {
     }
 }
 
-/// defi-proofs: `rocq/route/MultiHop.v` `hop_zero_input`, `hop_den_pos`, `hop_monotone`
+#[attest::defi_proofs(
+    path = "rocq/route/MultiHop.v",
+    theory = ["hop_zero_input", "hop_den_pos", "hop_monotone"],
+    relation = "cleared",
+)]
 #[test]
 fn a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero() {
     for x1 in 0..=2 {
@@ -93,4 +101,21 @@ fn a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero() {
             }
         }
     }
+}
+
+#[test]
+fn list_defi_proofs_attestations() {
+    let mut buf = Vec::new();
+    attest::write_attestations(&mut buf).expect("attestations");
+    let text = String::from_utf8(buf).expect("utf8");
+    attest::emit();
+    assert_eq!(
+        text,
+        "\
+{\"module\":\"routing::theory\",\"path\":\"rocq/fit/Merge.v\",\"relation\":\"cleared\",\"test\":\"the_steeper_slope_dominates_every_split\",\"theory\":\"greedy_dominates_split\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_den_pos\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_monotone\"}
+{\"module\":\"routing::theory\",\"path\":\"rocq/route/MultiHop.v\",\"relation\":\"cleared\",\"test\":\"a_two_leg_quote_does_not_fall_and_zero_input_quotes_zero\",\"theory\":\"hop_zero_input\"}
+"
+    );
 }
