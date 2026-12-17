@@ -46,6 +46,15 @@ mod tests {
         BigInt::from(value)
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = [
+            "last_count_is_div",
+            "div_negative_iff_holding",
+            "negative_count_means_negative_holding",
+        ],
+        relation = "floor",
+    )]
     #[test]
     fn the_last_count_is_the_floor_quotient() {
         for holding in -6..=8 {
@@ -60,6 +69,11 @@ mod tests {
         assert!(last_count(&z(4), &z(0)).is_none());
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = ["negative_holding_supports_no_nonnegative", "zero_count_supported"],
+        relation = "cleared",
+    )]
     #[test]
     fn a_negative_holding_supports_no_nonnegative_count() {
         for holding in -4..0 {
@@ -72,6 +86,11 @@ mod tests {
         assert!(supported(&z(0), &z(3), &z(0)));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = "count_is_min",
+        relation = "cleared"
+    )]
     #[test]
     fn two_outputs_support_the_minimum_of_their_last_counts() {
         for left in -4..=6 {
@@ -94,6 +113,11 @@ mod tests {
         assert!(basket_count(&[]).is_none());
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = ["support_monotone", "last_count_monotone", "basket_count_monotone"],
+        relation = "cleared",
+    )]
     #[test]
     fn raising_a_holding_does_not_lower_the_count() {
         for holding in -3..=5 {
@@ -112,6 +136,11 @@ mod tests {
         }
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = "past_last_fails",
+        relation = "cleared"
+    )]
     #[test]
     fn a_count_past_the_last_fails_and_a_slack_leg_still_has_room() {
         for holding in -2..=8 {
@@ -131,6 +160,11 @@ mod tests {
         }
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = "uneven_split_lowers_the_count",
+        relation = "cleared"
+    )]
     #[test]
     fn an_even_split_of_two_identical_legs_supports_a_higher_count() {
         let multiplier = z(1);
@@ -151,6 +185,11 @@ mod tests {
         assert_eq!(uneven, z(1));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = "fixed_cost_comparison",
+        relation = "cleared"
+    )]
     #[test]
     fn the_open_count_wins_only_when_it_stays_larger_after_its_cost() {
         for open in -5..=8 {
@@ -168,5 +207,23 @@ mod tests {
         }
         assert!(open_count_wins(&z(5), &z(3), &z(1)));
         assert!(!open_count_wins(&z(4), &z(3), &z(1)));
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/route/Basket.v",
+        theory = "nonnegative_count_needs_holding",
+        relation = "cleared"
+    )]
+    #[test]
+    fn a_supported_nonnegative_count_has_a_nonnegative_holding() {
+        for holding in -4..=6 {
+            for weight in 0..=4 {
+                for count in 0..=5 {
+                    if supported(&z(holding), &z(weight), &z(count)) {
+                        assert!(holding >= 0);
+                    }
+                }
+            }
+        }
     }
 }

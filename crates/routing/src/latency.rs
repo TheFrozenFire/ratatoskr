@@ -54,6 +54,24 @@ mod tests {
         BigInt::from(value)
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Routing.v",
+        theory = [
+            "linear_social_gap",
+            "pigou_cost_poly",
+            "pigou_cost_gap",
+            "pigou_cost_at_least_three",
+            "pigou_unique_minimum",
+            "pigou_costs",
+            "pigou_ratio",
+            "pigou_linear_corner_ties",
+            "pigou_constant_corner_loses",
+            "pigou_split_latencies_differ",
+            "pigou_optimum_equalizes_marginals",
+            "pigou_equilibrium_marginals_differ",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn the_minimum_equalizes_marginals_and_the_corners_cost_more() {
         for flow in -6..=8 {
@@ -89,6 +107,11 @@ mod tests {
         assert!(splits > 0);
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Routing.v",
+        theory = ["braess_split", "braess_cross", "braess_cross_raises_the_latency"],
+        relation = "cleared",
+    )]
     #[test]
     fn a_zero_latency_cross_link_raises_the_even_split() {
         assert_eq!(split_path(&z(1)), z(3));

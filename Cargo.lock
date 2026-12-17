@@ -3635,6 +3635,7 @@ name = "optimizer"
 version = "0.1.0"
 dependencies = [
  "action",
+ "attest",
  "criterion",
  "num-bigint",
  "num-traits",
@@ -5383,6 +5384,7 @@ name = "simulate"
 version = "0.1.0"
 dependencies = [
  "action",
+ "attest",
  "num-bigint",
  "num-traits",
  "routing",

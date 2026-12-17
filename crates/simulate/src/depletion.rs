@@ -275,6 +275,16 @@ mod tests {
         }
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Ledger.v",
+        theory = [
+            "trading_set_combines",
+            "trading_set_either_order",
+            "trading_set_sum_commutes",
+            "trading_input_step",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn same_direction_tenders_are_one_submission() {
         let mut split = TradingSet::open(z(1000), z(1000), z(1000), z(997));
@@ -282,7 +292,11 @@ mod tests {
         split.submit(&z(50)).expect("second");
         let mut once = TradingSet::open(z(1000), z(1000), z(1000), z(997));
         once.submit(&z(150)).expect("sum");
+        let mut swapped = TradingSet::open(z(1000), z(1000), z(1000), z(997));
+        swapped.submit(&z(50)).expect("later piece first");
+        swapped.submit(&z(100)).expect("earlier piece second");
         assert_eq!(split.receipt(), once.receipt());
+        assert_eq!(split.receipt(), swapped.receipt());
         assert_eq!(
             trading_input(&z(1000), &z(100), &z(1000), &z(997)) + z(997) * z(50),
             trading_input(&z(1000), &z(150), &z(1000), &z(997))
@@ -294,13 +308,37 @@ mod tests {
         let denominator = z(9);
         let kept = z(5);
         let sum = &first + &second;
+        let swapped_sum = &second + &first;
         assert_eq!(
             fee_num(&output, &sum, &kept) * fee_den(&input, &first, &denominator, &kept),
             fee_num(&output, &first, &kept) * fee_den(&input, &sum, &denominator, &kept)
                 + &output * &input * &denominator * &kept * &second
         );
+        assert_eq!(
+            fee_num(&output, &swapped_sum, &kept) * fee_den(&input, &second, &denominator, &kept),
+            fee_num(&output, &second, &kept) * fee_den(&input, &swapped_sum, &denominator, &kept)
+                + &output * &input * &denominator * &kept * &first
+        );
+        assert_eq!(
+            fee_num(&output, &sum, &kept),
+            fee_num(&output, &swapped_sum, &kept)
+        );
+        assert_eq!(
+            fee_den(&input, &sum, &denominator, &kept),
+            fee_den(&input, &swapped_sum, &denominator, &kept)
+        );
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Ledger.v",
+        theory = [
+            "trading_set_round_trip",
+            "trading_set_round_trip_exact",
+            "trading_set_round_trip_den_pos",
+            "trading_set_round_trip_pos",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn a_round_trip_loses_input_when_kept_is_below_the_denominator() {
         let short = round_trip_shortfall(&z(1000), &z(100), &z(1000), &z(997));
@@ -318,6 +356,11 @@ mod tests {
         assert!(round_trip_den(&z(4), &z(0), &z(3), &z(1)) > z(0));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Ledger.v",
+        theory = "separate_quotes_exceed_net",
+        relation = "cleared"
+    )]
     #[test]
     fn separate_quotes_of_the_original_reserves_meet_or_exceed_the_net() {
         for input in 0..=3 {
@@ -326,14 +369,17 @@ mod tests {
                     for right in 0..=3 {
                         for denominator in 0..=3 {
                             for kept in 0..=3 {
-                                let scale = z(input) * z(denominator);
-                                let net_num = z(output) * z(kept) * z(left + right);
-                                let left_den = &scale + z(kept) * z(left);
-                                let right_den = &scale + z(kept) * z(right);
-                                let net_den = &scale + z(kept) * z(left + right);
-                                let separate = z(output) * z(kept) * z(left) * &right_den
-                                    + z(output) * z(kept) * z(right) * &left_den;
-                                assert!(net_num * (&left_den * &right_den) <= separate * net_den);
+                                let net_num = fee_num(&z(output), &z(left + right), &z(kept));
+                                let left_num = fee_num(&z(output), &z(left), &z(kept));
+                                let right_num = fee_num(&z(output), &z(right), &z(kept));
+                                let left_den =
+                                    fee_den(&z(input), &z(left), &z(denominator), &z(kept));
+                                let right_den =
+                                    fee_den(&z(input), &z(right), &z(denominator), &z(kept));
+                                let net_den =
+                                    fee_den(&z(input), &z(left + right), &z(denominator), &z(kept));
+                                let separate = &left_num * &right_den + &right_num * &left_den;
+                                assert!(net_num * (&left_den * &right_den) <= separate * &net_den);
                             }
                         }
                     }
@@ -342,6 +388,56 @@ mod tests {
         }
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Ledger.v",
+        theory = "separate_quotes_exceed_net",
+        relation = "floor"
+    )]
+    #[test]
+    fn the_floor_receipt_can_break_the_separate_quote_bound() {
+        let net = quote_out(&z(5), &z(5), &z(2), &z(1), &z(1)).expect("net");
+        let piece = quote_out(&z(5), &z(5), &z(1), &z(1), &z(1)).expect("piece");
+        assert_eq!(net, z(1));
+        assert_eq!(&piece + &piece, z(0));
+        assert!(net > &piece + &piece);
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/curve/ConstantProduct.v",
+        theory = ["fee_den_pos", "fee_den_drops_input", "fee_residual_output"],
+        relation = "cleared",
+    )]
+    #[test]
+    fn the_fee_denominator_stays_positive_and_leaves_the_scaled_reserves() {
+        let output = z(3);
+        for input in 1..=4 {
+            for tender in 0..=4 {
+                for denominator in 1..=4 {
+                    for kept in 0..=4 {
+                        let den = fee_den(&z(input), &z(tender), &z(denominator), &z(kept));
+                        assert!(den > z(0));
+                        assert_eq!(&den - z(kept) * z(tender), z(input) * z(denominator));
+                        assert_eq!(
+                            &output * &den - fee_num(&output, &z(tender), &z(kept)),
+                            &output * z(input) * z(denominator)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[attest::defi_proofs(
+        path = "rocq/curve/ConstantProduct.v",
+        theory = [
+            "retained_split_pays_less",
+            "retained_split_gap_pos",
+            "retained_split_no_gap_without_fee",
+            "retained_split_no_gap_on_zero_piece",
+            "retained_order_denominators_differ",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn an_accrued_second_submission_pays_less_than_one_submission() {
         let gap = retained_split_gap(&z(1000), &z(1000), &z(100), &z(50), &z(1000), &z(997));
@@ -384,6 +480,11 @@ mod tests {
         );
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Ledger.v",
+        theory = "three_coin_orders_differ",
+        relation = "cleared"
+    )]
     #[test]
     fn swapping_the_outputs_swaps_the_ending_reserves() {
         let start = ThreeCoin {
@@ -404,6 +505,15 @@ mod tests {
         assert_ne!(left_first.left, left_first.right);
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/curve/ConstantProduct.v",
+        theory = [
+            "depletion_input_reserve",
+            "depletion_output_reserve",
+            "depletion_combined",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn a_depleted_reserve_asks_at_least_as_much_input() {
         let fresh = backward_input(&z(6), &z(6), &z(1), &z(2)).expect("fresh");
@@ -429,5 +539,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn list_defi_proofs_attestations() {
+        let mut buf = Vec::new();
+        attest::write_attestations(&mut buf).expect("attestations");
+        let text = String::from_utf8(buf).expect("utf8");
+        attest::emit();
+        assert_eq!(
+            text,
+        "\
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"a_depleted_reserve_asks_at_least_as_much_input\",\"theory\":\"depletion_combined\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"a_depleted_reserve_asks_at_least_as_much_input\",\"theory\":\"depletion_input_reserve\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"a_depleted_reserve_asks_at_least_as_much_input\",\"theory\":\"depletion_output_reserve\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"the_fee_denominator_stays_positive_and_leaves_the_scaled_reserves\",\"theory\":\"fee_den_drops_input\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"the_fee_denominator_stays_positive_and_leaves_the_scaled_reserves\",\"theory\":\"fee_den_pos\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"the_fee_denominator_stays_positive_and_leaves_the_scaled_reserves\",\"theory\":\"fee_residual_output\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"an_accrued_second_submission_pays_less_than_one_submission\",\"theory\":\"retained_order_denominators_differ\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"an_accrued_second_submission_pays_less_than_one_submission\",\"theory\":\"retained_split_gap_pos\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"an_accrued_second_submission_pays_less_than_one_submission\",\"theory\":\"retained_split_no_gap_on_zero_piece\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"an_accrued_second_submission_pays_less_than_one_submission\",\"theory\":\"retained_split_no_gap_without_fee\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/curve/ConstantProduct.v\",\"relation\":\"cleared\",\"test\":\"an_accrued_second_submission_pays_less_than_one_submission\",\"theory\":\"retained_split_pays_less\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"separate_quotes_of_the_original_reserves_meet_or_exceed_the_net\",\"theory\":\"separate_quotes_exceed_net\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"floor\",\"test\":\"the_floor_receipt_can_break_the_separate_quote_bound\",\"theory\":\"separate_quotes_exceed_net\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"swapping_the_outputs_swaps_the_ending_reserves\",\"theory\":\"three_coin_orders_differ\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"same_direction_tenders_are_one_submission\",\"theory\":\"trading_input_step\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"same_direction_tenders_are_one_submission\",\"theory\":\"trading_set_combines\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"same_direction_tenders_are_one_submission\",\"theory\":\"trading_set_either_order\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"a_round_trip_loses_input_when_kept_is_below_the_denominator\",\"theory\":\"trading_set_round_trip\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"a_round_trip_loses_input_when_kept_is_below_the_denominator\",\"theory\":\"trading_set_round_trip_den_pos\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"a_round_trip_loses_input_when_kept_is_below_the_denominator\",\"theory\":\"trading_set_round_trip_exact\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"a_round_trip_loses_input_when_kept_is_below_the_denominator\",\"theory\":\"trading_set_round_trip_pos\"}
+{\"module\":\"simulate::depletion::tests\",\"path\":\"rocq/route/Ledger.v\",\"relation\":\"cleared\",\"test\":\"same_direction_tenders_are_one_submission\",\"theory\":\"trading_set_sum_commutes\"}
+"
+        );
     }
 }

@@ -330,6 +330,11 @@ mod tests {
         assert_eq!(quote(&segments, &BigInt::from(4)), BigInt::from(24));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/fit/Piecewise.v",
+        theory = ["inverse_on_piece", "inverse_unique_on_piece", "flat_above_capacity"],
+        relation = "floor",
+    )]
     #[test]
     fn backward_is_the_least_input_that_meets_the_target() {
         let segments = vec![segment(4, 10, 1, 1)];

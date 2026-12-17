@@ -187,6 +187,11 @@ fn funded(problem: &Problem, plan: &crate::Plan) {
     settled(problem, plan);
 }
 
+#[attest::defi_proofs(
+    path = "rocq/search/Bisect.v",
+    theory = "threshold_exists",
+    relation = "cleared"
+)]
 #[test]
 fn one_budget_stops_at_the_last_count_that_fits() {
     // Width 2 pays 1, so the required input is twice the count.
@@ -204,6 +209,11 @@ fn one_budget_stops_at_the_last_count_that_fits() {
     assert!(plan.tenders[0].input == z(40));
 }
 
+#[attest::defi_proofs(
+    path = "rocq/search/Bisect.v",
+    theory = "joint_threshold_is_min",
+    relation = "cleared"
+)]
 #[test]
 fn two_budgets_bind_at_the_smaller_count() {
     let problem = problem(
@@ -978,6 +988,11 @@ fn raising_the_amount_does_not_lower_the_count() {
     }
 }
 
+#[attest::defi_proofs(
+    path = "rocq/search/Ranking.v",
+    theory = "dropping_a_better_candidate_loses",
+    relation = "cleared"
+)]
 #[test]
 fn dropping_the_steeper_route_lowers_the_small_basket() {
     let generous = vec![segment(10, 10, 1), segment(990, 9, 1)];
@@ -2228,4 +2243,20 @@ fn from_route_set(set: &searcher::RouteSet) -> Problem {
         gas: BTreeMap::new(),
         gas_ceiling: None,
     }
+}
+
+#[test]
+fn list_defi_proofs_attestations() {
+    let mut buf = Vec::new();
+    attest::write_attestations(&mut buf).expect("attestations");
+    let text = String::from_utf8(buf).expect("utf8");
+    attest::emit();
+    assert_eq!(
+        text,
+        "\
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"two_budgets_bind_at_the_smaller_count\",\"theory\":\"joint_threshold_is_min\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Bisect.v\",\"relation\":\"cleared\",\"test\":\"one_budget_stops_at_the_last_count_that_fits\",\"theory\":\"threshold_exists\"}
+{\"module\":\"optimizer::tests\",\"path\":\"rocq/search/Ranking.v\",\"relation\":\"cleared\",\"test\":\"dropping_the_steeper_route_lowers_the_small_basket\",\"theory\":\"dropping_a_better_candidate_loses\"}
+"
+    );
 }

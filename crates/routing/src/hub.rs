@@ -79,18 +79,33 @@ mod tests {
         }
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = "two_hub_zero",
+        relation = "cleared"
+    )]
     #[test]
     fn two_hub_zero_input_quotes_zero() {
         let leg = leg(1, 1, 1);
         assert_eq!(two_hub_num(&leg, &leg, &leg, &z(0)), z(0));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = "two_hub_den_pos",
+        relation = "cleared"
+    )]
     #[test]
     fn two_hub_denominator_stays_positive() {
         let leg = leg(1, 0, 0);
         assert_eq!(two_hub_den(&leg, &leg, &leg, &z(0)), z(1));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = ["two_hub_monotone", "two_hub_strict_monotone"],
+        relation = "cleared",
+    )]
     #[test]
     fn two_hub_increase_factors() {
         let one = leg(1, 1, 1);
@@ -105,6 +120,16 @@ mod tests {
         assert_eq!(flat, z(0));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = [
+            "label_choice_admits_both",
+            "label_choice_order",
+            "added_label_cannot_lower",
+            "label_choice_is_one_candidate",
+        ],
+        relation = "cleared",
+    )]
     #[test]
     fn label_choice_is_one_key_and_ignores_order() {
         let direct = z(3);
@@ -117,6 +142,11 @@ mod tests {
         assert!(label_choice(&direct, &shared, &z(1)) <= choice);
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = ["direction_quotes_differ", "larger_cross_wins"],
+        relation = "cleared",
+    )]
     #[test]
     fn direction_quotes_differ() {
         let forward = cross_key(
@@ -138,6 +168,11 @@ mod tests {
         ));
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = "hub_winner_depends_on_size",
+        relation = "cleared"
+    )]
     #[test]
     fn hub_winner_depends_on_size() {
         let small_second = cross_key(
@@ -164,6 +199,11 @@ mod tests {
         assert!(large_first > large_second);
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = "hub_order_differs",
+        relation = "cleared"
+    )]
     #[test]
     fn hub_order_differs() {
         let steep_num = two_hub_num(&leg(8, 8, 1), &leg(0, 16, 1), &leg(0, 8, 1), &z(8));
@@ -180,6 +220,11 @@ mod tests {
         );
     }
 
+    #[attest::defi_proofs(
+        path = "rocq/route/Hub.v",
+        theory = "hub_index_misses_outside_bridge",
+        relation = "cleared"
+    )]
     #[test]
     fn hub_index_misses_an_outside_bridge() {
         let via_num = hop_num(&leg(0, 20, 1), &leg(0, 20, 1), &z(10));
