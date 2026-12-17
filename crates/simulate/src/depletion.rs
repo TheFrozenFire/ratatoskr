@@ -4,7 +4,8 @@
 //! trading set stores one tender per direction and quotes it from the
 //! original reserves. Same-direction tenders are that one submission. The
 //! accrued-fee update deposits the whole tender and quotes the next piece
-//! against the new reserve. That update is not the ledger.
+//! against the new reserve. That update is not the ledger. The cleared
+//! identities are `defi-proofs` `rocq/route/Ledger.v`.
 
 use std::collections::BTreeMap;
 

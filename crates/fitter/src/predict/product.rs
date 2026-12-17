@@ -1,4 +1,8 @@
 //! Constant-product and hyperbola quotes.
+//!
+//! The fee-free quote is the floor of `cp_num / cp_den` from
+//! `defi-proofs` `rocq/curve/ConstantProduct.v`. A withheld fee
+//! floors the kept input before that division.
 
 use super::share::*;
 use alloy_primitives::{Uint, U256};

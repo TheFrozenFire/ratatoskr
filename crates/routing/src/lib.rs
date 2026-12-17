@@ -6,7 +6,8 @@
 //! steepest remaining segment.
 //!
 //! A basket count is the largest integer every fixed-weight output still
-//! supports.
+//! supports. The merge and the two-leg quote are the statements in
+//! `defi-proofs` `rocq/fit/Merge.v` and `rocq/route/MultiHop.v`.
 
 pub mod basket;
 mod book;
@@ -234,6 +235,9 @@ pub fn backward(segments: &[SlopeSegment], target: &BigInt) -> Option<BigInt> {
     }
     None
 }
+
+#[cfg(test)]
+mod theory;
 
 #[cfg(test)]
 fn segment(width: i64, output: i64, kind: u8, pool_byte: u8) -> SlopeSegment {

@@ -26,3 +26,5 @@ pub(crate) use weighted::*;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod theory;
